@@ -133,6 +133,33 @@ test("clients cannot self-enroll, create a company, or write a user profile", as
   }));
 });
 
+test("administrative reports and audit revisions are inaccessible directly from Firestore clients", async () => {
+  const reportPath = "organizations/hipermercado-baratao/administrativeReports/report-1";
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, reportPath), {
+      targetUid: "employee",
+      category: "INFORMATIVE",
+      description: "Relato privado",
+    });
+    await setDoc(doc(db, `${reportPath}/revisions/00000001`), {
+      revision: 1,
+      description: "Relato privado",
+    });
+  });
+
+  for (const uid of ["admin", "leader", "employee"]) {
+    const db = testEnv.authenticatedContext(uid, { email: `${uid}@example.test` }).firestore();
+    await assertFails(getDoc(doc(db, reportPath)));
+    await assertFails(setDoc(doc(db, reportPath), {
+      targetUid: "employee",
+      category: "POSITIVE",
+      description: "Não deve ser gravado diretamente.",
+    }));
+    await assertFails(getDoc(doc(db, `${reportPath}/revisions/00000001`)));
+  }
+});
+
 test("an active membership in another company cannot override the account company binding", async () => {
   const adminDb = testEnv.authenticatedContext("admin", { email: "admin@example.test" }).firestore();
   await assertFails(getDoc(doc(adminDb, "companies/another-company")));

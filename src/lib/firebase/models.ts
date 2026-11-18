@@ -2,6 +2,7 @@ export type FirebaseRole = "ADMIN" | "LEADER" | "EMPLOYEE";
 export type OrganizationAccessRole = "DIRECTOR";
 export type FirebaseEvaluationType = "EMPLOYEE" | "LEADER";
 export type FirebaseEvaluationStatus = "DRAFT" | "SUBMITTED";
+export type AdministrativeReportCategory = "POSITIVE" | "NEGATIVE" | "INFORMATIVE";
 
 export type DocumentWithId<T> = T & { id: string };
 
@@ -58,6 +59,10 @@ export interface CompanyMember {
 export interface EvaluationDocument {
   cycleId: string;
   evaluatorId: string;
+  evaluatorName?: string;
+  evaluatorRole?: FirebaseRole;
+  evaluatorStoreId?: string;
+  evaluatorStoreName?: string;
   evaluatedUserId: string;
   type: FirebaseEvaluationType;
   status: FirebaseEvaluationStatus;

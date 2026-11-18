@@ -192,6 +192,15 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
+    match /organizations/{organizationId} {
+      match /administrativeReports/{reportId} {
+        allow read, write: if false;
+        match /revisions/{revisionId} {
+          allow read, write: if false;
+        }
+      }
+    }
+
     match /companies/{companyId} {
       allow get: if isCompanyMember(companyId);
       allow list, delete: if false;

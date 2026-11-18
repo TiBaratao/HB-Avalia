@@ -56,6 +56,7 @@ import type {
   EvaluationWithId,
   FirebaseEvaluationType,
   FirebaseRole,
+  AdministrativeReportCategory,
   PromotionEvaluationSnapshot,
   SurveyDocument,
   SurveyQuestion,
@@ -83,6 +84,90 @@ export interface WorkspaceData {
   promotionRequests: Array<DocumentWithId<PromotionRequestDocument>>;
   developmentAccessAvailable: boolean;
   restrictedPromotionHistory: boolean;
+}
+
+export interface OrganizationEvaluationMember {
+  uid: string;
+  name: string;
+  role: "LEADER" | "EMPLOYEE";
+  teamNames: string[];
+  evaluation: {
+    id: string;
+    status: "DRAFT" | "SUBMITTED";
+    averageScore: number | null;
+    comment: string;
+  } | null;
+}
+
+export interface OrganizationEvaluationStore {
+  storeId: string;
+  name: string;
+  cycle: { id: string; name: string } | null;
+  criteria: Record<FirebaseEvaluationType, Array<DocumentWithId<CriterionDocument>>>;
+  members: OrganizationEvaluationMember[];
+}
+
+export interface OrganizationReportStore {
+  storeId: string;
+  name: string;
+}
+
+export interface OrganizationReportTarget {
+  uid: string;
+  name: string;
+  role: "LEADER" | "EMPLOYEE";
+  status: "ACTIVE" | "INACTIVE";
+  storeId: string;
+  storeName: string;
+  teamIds: string[];
+}
+
+export interface AdministrativeReport {
+  id: string;
+  targetUid: string;
+  targetName: string;
+  targetRole: "LEADER" | "EMPLOYEE";
+  targetStoreId: string;
+  targetStoreName: string;
+  category: AdministrativeReportCategory;
+  description: string;
+  reporterUid: string;
+  reporterName: string;
+  reporterStoreName: string;
+  incidentStoreId: string;
+  incidentStoreName: string;
+  occurredAt: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+  revisionCount: number;
+}
+
+export interface AdministrativeReportCursor {
+  createdAt: number;
+  id: string;
+}
+
+export interface AdministrativeReportRevision {
+  id: string;
+  revision: number;
+  action: "CREATED" | "CORRECTED";
+  category: AdministrativeReportCategory;
+  description: string;
+  incidentStoreName: string;
+  occurredAt: string | null;
+  reason: string | null;
+  changedByName: string;
+  changedAt: string | null;
+}
+
+export interface AdministrativeReportRevisionPage {
+  revisions: AdministrativeReportRevision[];
+  nextCursor: number | null;
+}
+
+export interface AdministrativeReportPage {
+  reports: AdministrativeReport[];
+  nextCursor: AdministrativeReportCursor | null;
 }
 
 function evaluationDraftId(companyId: string, cycleId: string, evaluatorId: string, evaluatedUserId: string, type: FirebaseEvaluationType) {
@@ -1000,6 +1085,303 @@ export async function submitEvaluation(input: {
   if (typeof result.evaluationId !== "string") throw new Error("O servidor não retornou o identificador da avaliação.");
   return result.evaluationId;
 }
+
+function apiRecord(value: unknown, label: string): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error(`O servidor retornou ${label} inválido.`);
+  }
+  return value as Record<string, unknown>;
+}
+
+function apiString(value: unknown, label: string): string {
+  if (typeof value !== "string") throw new Error(`O servidor retornou ${label} inválido.`);
+  return value;
+}
+
+function apiNullableString(value: unknown, label: string): string | null {
+  if (value !== null && typeof value !== "string") throw new Error(`O servidor retornou ${label} inválido.`);
+  return value;
+}
+
+function apiReportCategory(value: unknown): AdministrativeReportCategory {
+  if (value !== "POSITIVE" && value !== "NEGATIVE" && value !== "INFORMATIVE") {
+    throw new Error("O servidor retornou uma classificação de relato inválida.");
+  }
+  return value;
+}
+
+function parseAdministrativeReport(value: unknown): AdministrativeReport {
+  const report = apiRecord(value, "relato");
+  if (!Number.isInteger(report.revisionCount) || (report.targetRole !== "LEADER" && report.targetRole !== "EMPLOYEE")) {
+    throw new Error("O servidor retornou dados de relato inválidos.");
+  }
+  return {
+    id: apiString(report.id, "identificador do relato"),
+    targetUid: apiString(report.targetUid, "pessoa relacionada ao relato"),
+    targetName: apiString(report.targetName, "nome da pessoa relacionada"),
+    targetRole: report.targetRole,
+    targetStoreId: apiString(report.targetStoreId, "loja da pessoa relacionada"),
+    targetStoreName: apiString(report.targetStoreName, "loja da pessoa relacionada"),
+    category: apiReportCategory(report.category),
+    description: apiString(report.description, "descrição do relato"),
+    reporterUid: apiString(report.reporterUid, "administrador responsável"),
+    reporterName: apiString(report.reporterName, "administrador responsável"),
+    reporterStoreName: apiString(report.reporterStoreName, "loja do administrador"),
+    incidentStoreId: apiString(report.incidentStoreId, "loja do acontecimento"),
+    incidentStoreName: apiString(report.incidentStoreName, "loja do acontecimento"),
+    occurredAt: apiNullableString(report.occurredAt, "data do acontecimento"),
+    createdAt: apiNullableString(report.createdAt, "data do registro"),
+    updatedAt: apiNullableString(report.updatedAt, "data de atualização"),
+    revisionCount: report.revisionCount as number,
+  };
+}
+
+export async function loadOrganizationReportDirectory() {
+  const result = await requestServerApi("/api/organization/reports?view=directory", "GET");
+  if (!Array.isArray(result.stores)) throw new Error("O servidor retornou uma lista de lojas inválida.");
+  const stores: OrganizationReportStore[] = [];
+  const members: OrganizationReportTarget[] = [];
+  for (const value of result.stores) {
+    const store = apiRecord(value, "loja");
+    const storeId = apiString(store.storeId, "identificador da loja");
+    const storeName = apiString(store.name, "nome da loja");
+    if (!Array.isArray(store.members)) throw new Error("O servidor retornou uma lista de pessoas inválida.");
+    stores.push({ storeId, name: storeName });
+    for (const item of store.members) {
+      const member = apiRecord(item, "pessoa");
+      if ((member.role !== "LEADER" && member.role !== "EMPLOYEE")
+        || (member.status !== "ACTIVE" && member.status !== "INACTIVE")
+        || !Array.isArray(member.teamIds)
+        || member.teamIds.some((teamId) => typeof teamId !== "string")) {
+        throw new Error("O servidor retornou uma pessoa inválida.");
+      }
+      members.push({
+        uid: apiString(member.uid, "identificador da pessoa"),
+        name: apiString(member.name, "nome da pessoa"),
+        role: member.role,
+        status: member.status,
+        storeId,
+        storeName,
+        teamIds: member.teamIds as string[],
+      });
+    }
+  }
+  return { stores, members };
+}
+
+export async function loadOrganizationReports(
+  targetUid: string,
+  cursor?: AdministrativeReportCursor,
+): Promise<AdministrativeReportPage> {
+  const search = new URLSearchParams({ targetUid });
+  if (cursor) {
+    search.set("cursorCreatedAt", String(cursor.createdAt));
+    search.set("cursorId", cursor.id);
+  }
+  const result = await requestServerApi(`/api/organization/reports?${search.toString()}`, "GET");
+  if (!Array.isArray(result.reports)) throw new Error("O servidor retornou uma lista de relatos inválida.");
+  let nextCursor: AdministrativeReportCursor | null = null;
+  if (result.nextCursor !== null) {
+    const cursorRecord = apiRecord(result.nextCursor, "marcador de paginação");
+    if (!Number.isSafeInteger(cursorRecord.createdAt)) throw new Error("O servidor retornou um marcador inválido.");
+    nextCursor = {
+      createdAt: cursorRecord.createdAt as number,
+      id: apiString(cursorRecord.id, "marcador de paginação"),
+    };
+  }
+  return { reports: result.reports.map(parseAdministrativeReport), nextCursor };
+}
+
+export async function createOrganizationReport(input: {
+  targetUid: string;
+  category: AdministrativeReportCategory;
+  description: string;
+  incidentStoreId: string;
+  occurredAt: string | null;
+}) {
+  const result = await requestServerApi("/api/organization/reports", "POST", { action: "create", ...input });
+  return parseAdministrativeReport(result.report);
+}
+
+export async function correctOrganizationReport(input: {
+  reportId: string;
+  category: AdministrativeReportCategory;
+  description: string;
+  incidentStoreId: string;
+  occurredAt: string | null;
+  reason: string;
+}) {
+  const result = await requestServerApi("/api/organization/reports", "POST", { action: "correct", ...input });
+  return parseAdministrativeReport(result.report);
+}
+
+export async function loadOrganizationReportRevisions(
+  reportId: string,
+  cursorRevision?: number,
+): Promise<AdministrativeReportRevisionPage> {
+  const search = new URLSearchParams({ view: "history", reportId });
+  if (cursorRevision !== undefined) search.set("cursorRevision", String(cursorRevision));
+  const result = await requestServerApi(`/api/organization/reports?${search.toString()}`, "GET");
+  if (!Array.isArray(result.revisions)) throw new Error("O servidor retornou um histórico inválido.");
+  const revisions = result.revisions.map((value): AdministrativeReportRevision => {
+    const revision = apiRecord(value, "versão de relato");
+    if (!Number.isInteger(revision.revision)
+      || (revision.action !== "CREATED" && revision.action !== "CORRECTED")) {
+      throw new Error("O servidor retornou uma versão de relato inválida.");
+    }
+    return {
+      id: apiString(revision.id, "identificador da versão"),
+      revision: revision.revision as number,
+      action: revision.action,
+      category: apiReportCategory(revision.category),
+      description: apiString(revision.description, "descrição da versão"),
+      incidentStoreName: apiString(revision.incidentStoreName, "loja do acontecimento"),
+      occurredAt: apiNullableString(revision.occurredAt, "data do acontecimento"),
+      reason: apiNullableString(revision.reason, "motivo da retificação"),
+      changedByName: apiString(revision.changedByName, "responsável pela alteração"),
+      changedAt: apiNullableString(revision.changedAt, "data da alteração"),
+    };
+  });
+  if (result.nextCursor !== null && !Number.isInteger(result.nextCursor)) {
+    throw new Error("O servidor retornou um marcador de histórico inválido.");
+  }
+  return {
+    revisions,
+    nextCursor: typeof result.nextCursor === "number" ? result.nextCursor : null,
+  };
+}
+
+export async function loadOrganizationEvaluationStores(): Promise<OrganizationEvaluationStore[]> {
+  const result = await requestServerApi("/api/organization/evaluations", "GET");
+  if (!Array.isArray(result.stores)) throw new Error("O servidor retornou uma lista de lojas inválida.");
+  return result.stores.map((value) => {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+      throw new Error("O servidor retornou uma loja inválida.");
+    }
+    const store = value as Record<string, unknown>;
+    if (typeof store.storeId !== "string" || typeof store.name !== "string"
+      || (store.cycle !== null && (typeof store.cycle !== "object" || Array.isArray(store.cycle)))
+      || typeof store.criteria !== "object" || store.criteria === null || Array.isArray(store.criteria)
+      || !Array.isArray(store.members)) {
+      throw new Error("O servidor retornou dados de avaliação inválidos.");
+    }
+    const criteriaRecord = store.criteria as Record<string, unknown>;
+    const parseCriteria = (type: FirebaseEvaluationType) => {
+      const entries = criteriaRecord[type];
+      if (!Array.isArray(entries)) throw new Error("O servidor retornou critérios inválidos.");
+      return entries.map((entry) => {
+        if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+          throw new Error("O servidor retornou um critério inválido.");
+        }
+        const criterion = entry as Record<string, unknown>;
+        if (typeof criterion.id !== "string" || typeof criterion.name !== "string"
+          || !Number.isInteger(criterion.position)) {
+          throw new Error("O servidor retornou um critério inválido.");
+        }
+        return {
+          id: criterion.id,
+          name: criterion.name,
+          position: criterion.position as number,
+          evaluationType: type,
+          active: true,
+        };
+      });
+    };
+    const cycleRecord = store.cycle as Record<string, unknown> | null;
+    if (cycleRecord && (typeof cycleRecord.id !== "string" || typeof cycleRecord.name !== "string")) {
+      throw new Error("O servidor retornou um ciclo inválido.");
+    }
+    const members = store.members.map((entry): OrganizationEvaluationMember => {
+      if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+        throw new Error("O servidor retornou uma pessoa inválida.");
+      }
+      const member = entry as Record<string, unknown>;
+      if (typeof member.uid !== "string" || typeof member.name !== "string"
+        || (member.role !== "LEADER" && member.role !== "EMPLOYEE")
+        || !Array.isArray(member.teamNames) || member.teamNames.some((teamName) => typeof teamName !== "string")) {
+        throw new Error("O servidor retornou uma pessoa inválida.");
+      }
+      let evaluation: OrganizationEvaluationMember["evaluation"] = null;
+      if (member.evaluation !== null) {
+        if (typeof member.evaluation !== "object" || Array.isArray(member.evaluation)) {
+          throw new Error("O servidor retornou o estado da avaliação inválido.");
+        }
+        const current = member.evaluation as Record<string, unknown>;
+        if (typeof current.id !== "string"
+          || (current.status !== "DRAFT" && current.status !== "SUBMITTED")
+          || (current.averageScore !== null && typeof current.averageScore !== "number")
+          || typeof current.comment !== "string") {
+          throw new Error("O servidor retornou o estado da avaliação inválido.");
+        }
+        evaluation = {
+          id: current.id,
+          status: current.status,
+          averageScore: current.averageScore,
+          comment: current.comment,
+        };
+      }
+      return {
+        uid: member.uid,
+        name: member.name,
+        role: member.role,
+        teamNames: member.teamNames as string[],
+        evaluation,
+      };
+    });
+    return {
+      storeId: store.storeId,
+      name: store.name,
+      cycle: cycleRecord ? { id: cycleRecord.id as string, name: cycleRecord.name as string } : null,
+      criteria: {
+        EMPLOYEE: parseCriteria("EMPLOYEE"),
+        LEADER: parseCriteria("LEADER"),
+      },
+      members,
+    };
+  });
+}
+
+export async function loadOrganizationEvaluationDraftAnswers(storeId: string, evaluationId: string) {
+  const result = await requestServerApi("/api/organization/evaluations", "POST", {
+    action: "loadDraft",
+    storeId,
+    evaluationId,
+  });
+  if (!Array.isArray(result.answers)) throw new Error("O servidor retornou respostas de rascunho inválidas.");
+  return result.answers.map((value) => {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+      throw new Error("O servidor retornou uma resposta de rascunho inválida.");
+    }
+    const answer = value as Record<string, unknown>;
+    if (typeof answer.criterionId !== "string" || !Number.isInteger(answer.score)
+      || (answer.score as number) < 1 || (answer.score as number) > 5) {
+      throw new Error("O servidor retornou uma resposta de rascunho inválida.");
+    }
+    return { id: answer.criterionId, criterionId: answer.criterionId, score: answer.score as number };
+  });
+}
+
+export async function saveOrganizationEvaluation(input: {
+  action: "saveDraft" | "submit";
+  storeId: string;
+  cycleId: string;
+  targetUid: string;
+  type: FirebaseEvaluationType;
+  comment: string;
+  answers: Array<{ criterionId: string; score: number }>;
+  evaluationId?: string;
+}) {
+  const result = await requestServerApi("/api/organization/evaluations", "POST", input);
+  if (typeof result.evaluationId !== "string"
+    || (result.averageScore !== undefined && typeof result.averageScore !== "number")) {
+    throw new Error("O servidor retornou um resultado de avaliação inválido.");
+  }
+  return {
+    evaluationId: result.evaluationId,
+    ...(typeof result.averageScore === "number" ? { averageScore: result.averageScore } : {}),
+  };
+}
+
 export async function saveEvaluationDraft(input: {
   companyId: string;
   cycleId: string;

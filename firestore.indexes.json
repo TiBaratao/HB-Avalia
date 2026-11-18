@@ -89,6 +89,38 @@
                                            "order":  "DESCENDING"
                                        }
                                    ]
+                    },
+                    {
+                        "collectionGroup":  "invitations",
+                        "queryScope":  "COLLECTION",
+                        "fields":  [
+                                   {
+                                       "fieldPath":  "companyId",
+                                       "order":  "ASCENDING"
+                                   },
+                                   {
+                                       "fieldPath":  "invitedEmail",
+                                       "order":  "ASCENDING"
+                                   },
+                                   {
+                                       "fieldPath":  "status",
+                                       "order":  "ASCENDING"
+                                   }
+                                   ]
+                    },
+                    {
+                        "collectionGroup":  "administrativeReports",
+                        "queryScope":  "COLLECTION",
+                        "fields":  [
+                                   {
+                                       "fieldPath":  "targetUid",
+                                       "order":  "ASCENDING"
+                                   },
+                                   {
+                                       "fieldPath":  "createdAt",
+                                       "order":  "DESCENDING"
+                                   }
+                                   ]
                     }
                 ],
     "fieldOverrides":  [

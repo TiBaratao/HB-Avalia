@@ -7,6 +7,8 @@ let app;
 let db;
 let invitationsApi;
 let organizationManagementApi;
+let organizationEvaluationsApi;
+let organizationReportsApi;
 
 before(async () => {
   assert.match(process.env.FIRESTORE_EMULATOR_HOST || "", /^(localhost|127\.0\.0\.1):\d+$/, "Tests require the local Firestore emulator.");
@@ -19,6 +21,8 @@ before(async () => {
   db = getFirestore(app);
   invitationsApi = await import("../src/lib/server/invitations.ts");
   organizationManagementApi = await import("../src/lib/server/organization-management.ts");
+  organizationEvaluationsApi = await import("../src/lib/server/organization-evaluations.ts");
+  organizationReportsApi = await import("../src/lib/server/organization-reports.ts");
 });
 
 after(async () => {
@@ -278,4 +282,272 @@ test("transfers reject non-Directors, invalid target mappings and unconfirmed us
   );
   assert.equal((await db.collection("userProfiles").doc(memberUid).get()).get("companyId"), fixture.sourceCompanyId);
   assert.equal((await db.collection("companies").doc(fixture.targetCompanyId).collection("members").doc(memberUid).get()).exists, false);
+});
+
+test("active store admins can evaluate active leaders and employees across confirmed stores", async () => {
+  const fixture = await createOrganizationFixture();
+  const adminUid = `admin-${randomUUID()}`;
+  const employeeUid = `employee-${randomUUID()}`;
+  const leaderUid = `leader-${randomUUID()}`;
+  const inactiveUid = `inactive-${randomUUID()}`;
+  const sourceCompany = db.collection("companies").doc(fixture.sourceCompanyId);
+  const targetCompany = db.collection("companies").doc(fixture.targetCompanyId);
+  const now = Date.now();
+  await Promise.all([
+    db.collection("userProfiles").doc(adminUid).set({ companyId: fixture.sourceCompanyId }),
+    sourceCompany.collection("members").doc(adminUid).set({
+      uid: adminUid, name: "Administradora Matriz", role: "ADMIN", status: "ACTIVE", teamIds: [],
+    }),
+    targetCompany.collection("members").doc(employeeUid).set({
+      uid: employeeUid, name: "Colaborador Loja 2", role: "EMPLOYEE", status: "ACTIVE", teamIds: ["target-team"],
+    }),
+    targetCompany.collection("members").doc(leaderUid).set({
+      uid: leaderUid, name: "Líder Loja 2", role: "LEADER", status: "ACTIVE", teamIds: ["target-team"],
+    }),
+    targetCompany.collection("members").doc(inactiveUid).set({
+      uid: inactiveUid, name: "Pessoa Inativa", role: "EMPLOYEE", status: "INACTIVE", teamIds: ["target-team"],
+    }),
+    targetCompany.collection("cycles").doc("open-cycle").set({
+      name: "Ciclo atual",
+      status: "OPEN",
+      startsAtAt: new Date(now - 60_000),
+      endsAtAt: new Date(now + 60_000),
+    }),
+    targetCompany.collection("criteria").doc("quality").set({
+      name: "Qualidade",
+      evaluationType: "EMPLOYEE",
+      active: true,
+      position: 0,
+    }),
+    targetCompany.collection("criteria").doc("leadership").set({
+      name: "Liderança",
+      evaluationType: "LEADER",
+      active: true,
+      position: 0,
+    }),
+    targetCompany.collection("criteria").doc("inactive-criterion").set({
+      name: "Critério inativo",
+      evaluationType: "EMPLOYEE",
+      active: false,
+      position: 1,
+    }),
+  ]);
+
+  const targets = await organizationEvaluationsApi.readOrganizationEvaluationTargets(db, adminUid);
+  const targetStore = targets.stores.find((store) => store.storeId === "loja-2");
+  assert.equal(targetStore.cycle.id, "open-cycle");
+  assert.deepEqual(targetStore.members.map((member) => member.uid).sort(), [employeeUid, leaderUid].sort());
+  assert.deepEqual(targetStore.criteria.EMPLOYEE.map((criterion) => criterion.id), ["quality"]);
+  assert.deepEqual(targetStore.criteria.LEADER.map((criterion) => criterion.id), ["leadership"]);
+
+  const draft = await organizationEvaluationsApi.saveOrganizationAdminEvaluation(db, adminUid, {
+    action: "saveDraft",
+    storeId: "loja-2",
+    cycleId: "open-cycle",
+    targetUid: employeeUid,
+    type: "EMPLOYEE",
+    comment: "Rascunho administrativo.",
+    answers: [{ criterionId: "quality", score: 3 }],
+  });
+  const draftRef = targetCompany.collection("evaluations").doc(draft.evaluationId);
+  assert.equal((await draftRef.get()).get("status"), "DRAFT");
+  assert.equal((await draftRef.get()).get("evaluatorName"), "Administradora Matriz");
+
+  const restored = await organizationEvaluationsApi.loadOrganizationAdminDraftAnswers(db, adminUid, {
+    storeId: "loja-2",
+    evaluationId: draft.evaluationId,
+  });
+  assert.deepEqual(restored.answers, [{ criterionId: "quality", score: 3 }]);
+
+  const submitted = await organizationEvaluationsApi.saveOrganizationAdminEvaluation(db, adminUid, {
+    action: "submit",
+    storeId: "loja-2",
+    cycleId: "open-cycle",
+    targetUid: employeeUid,
+    type: "EMPLOYEE",
+    evaluationId: draft.evaluationId,
+    comment: "Avaliação administrativa.",
+    answers: [{ criterionId: "quality", score: 5 }],
+  });
+  assert.equal(submitted.averageScore, 5);
+  assert.equal((await draftRef.get()).get("status"), "SUBMITTED");
+  assert.equal((await draftRef.collection("answers").doc("quality").get()).get("score"), 5);
+  await assert.rejects(organizationEvaluationsApi.saveOrganizationAdminEvaluation(db, adminUid, {
+    action: "submit",
+    storeId: "loja-2",
+    cycleId: "open-cycle",
+    targetUid: employeeUid,
+    type: "EMPLOYEE",
+    answers: [{ criterionId: "quality", score: 4 }],
+  }), (error) => error instanceof invitationsApi.InvitationApiError && error.status === 409);
+
+  const leaderEvaluation = await organizationEvaluationsApi.saveOrganizationAdminEvaluation(db, adminUid, {
+    action: "submit",
+    storeId: "loja-2",
+    cycleId: "open-cycle",
+    targetUid: leaderUid,
+    type: "LEADER",
+    answers: [{ criterionId: "leadership", score: 4 }],
+  });
+  assert.equal(leaderEvaluation.averageScore, 4);
+  assert.equal((await targetCompany.collection("evaluations").doc(leaderEvaluation.evaluationId).get()).get("type"), "LEADER");
+
+  const outsiderUid = `outsider-admin-${randomUUID()}`;
+  const outsiderCompanyId = `outside-org-${randomUUID()}`;
+  await Promise.all([
+    db.collection("userProfiles").doc(outsiderUid).set({ companyId: outsiderCompanyId }),
+    db.collection("companies").doc(outsiderCompanyId).set({ organizationId: "another-organization", storeId: "another-store" }),
+    db.collection("companies").doc(outsiderCompanyId).collection("members").doc(outsiderUid).set({
+      uid: outsiderUid, name: "Administradora externa", role: "ADMIN", status: "ACTIVE", teamIds: [],
+    }),
+  ]);
+  await assert.rejects(organizationEvaluationsApi.readOrganizationEvaluationTargets(db, outsiderUid),
+    (error) => error instanceof invitationsApi.InvitationApiError && error.status === 403);
+  await assert.rejects(organizationEvaluationsApi.readOrganizationEvaluationTargets(db, `not-admin-${randomUUID()}`),
+    (error) => error instanceof invitationsApi.InvitationApiError && error.status === 403);
+  await assert.rejects(organizationEvaluationsApi.saveOrganizationAdminEvaluation(db, adminUid, {
+    action: "submit",
+    storeId: "not-a-store",
+    cycleId: "open-cycle",
+    targetUid: employeeUid,
+    type: "EMPLOYEE",
+    answers: [{ criterionId: "quality", score: 4 }],
+  }), (error) => error instanceof invitationsApi.InvitationApiError && error.status === 403);
+
+  await targetCompany.collection("cycles").doc("open-cycle").update({ status: "CLOSED" });
+  await assert.rejects(organizationEvaluationsApi.saveOrganizationAdminEvaluation(db, adminUid, {
+    action: "submit",
+    storeId: "loja-2",
+    cycleId: "open-cycle",
+    targetUid: employeeUid,
+    type: "EMPLOYEE",
+    answers: [{ criterionId: "quality", score: 4 }],
+  }), (error) => error instanceof invitationsApi.InvitationApiError && error.status === 412);
+});
+
+test("administrative reports are unlimited, audited and visible only to current team leaders", async () => {
+  const fixture = await createOrganizationFixture();
+  const adminUid = `report-admin-${randomUUID()}`;
+  const secondAdminUid = `report-admin-${randomUUID()}`;
+  const leaderUid = `report-leader-${randomUUID()}`;
+  const nextLeaderUid = `report-leader-${randomUUID()}`;
+  const employeeUid = `report-employee-${randomUUID()}`;
+  const targetLeaderUid = `report-target-leader-${randomUUID()}`;
+  const inactiveEmployeeUid = `report-inactive-employee-${randomUUID()}`;
+  const sourceCompany = db.collection("companies").doc(fixture.sourceCompanyId);
+  const targetCompany = db.collection("companies").doc(fixture.targetCompanyId);
+
+  await Promise.all([
+    db.collection("userProfiles").doc(adminUid).set({ companyId: fixture.sourceCompanyId }),
+    db.collection("userProfiles").doc(secondAdminUid).set({ companyId: fixture.sourceCompanyId }),
+    db.collection("userProfiles").doc(leaderUid).set({ companyId: fixture.targetCompanyId }),
+    db.collection("userProfiles").doc(nextLeaderUid).set({ companyId: fixture.targetCompanyId }),
+    db.collection("userProfiles").doc(employeeUid).set({ companyId: fixture.targetCompanyId }),
+    db.collection("userProfiles").doc(targetLeaderUid).set({ companyId: fixture.targetCompanyId }),
+    db.collection("userProfiles").doc(inactiveEmployeeUid).set({ companyId: fixture.sourceCompanyId }),
+    sourceCompany.collection("members").doc(adminUid).set({
+      uid: adminUid, name: "Administradora responsável", role: "ADMIN", status: "ACTIVE", teamIds: [],
+    }),
+    sourceCompany.collection("members").doc(secondAdminUid).set({
+      uid: secondAdminUid, name: "Outra administradora", role: "ADMIN", status: "ACTIVE", teamIds: [],
+    }),
+    sourceCompany.collection("members").doc(inactiveEmployeeUid).set({
+      uid: inactiveEmployeeUid, name: "Colaborador inativo", role: "EMPLOYEE", status: "INACTIVE", teamIds: [],
+    }),
+    targetCompany.collection("members").doc(leaderUid).set({
+      uid: leaderUid, name: "Líder anterior", role: "LEADER", status: "ACTIVE", teamIds: ["target-team"],
+    }),
+    targetCompany.collection("members").doc(nextLeaderUid).set({
+      uid: nextLeaderUid, name: "Líder atual", role: "LEADER", status: "ACTIVE", teamIds: ["new-team"],
+    }),
+    targetCompany.collection("members").doc(employeeUid).set({
+      uid: employeeUid, name: "Colaborador avaliado", role: "EMPLOYEE", status: "ACTIVE", teamIds: ["target-team"],
+    }),
+    targetCompany.collection("members").doc(targetLeaderUid).set({
+      uid: targetLeaderUid, name: "Líder avaliado", role: "LEADER", status: "ACTIVE", teamIds: ["target-team"],
+    }),
+  ]);
+
+  const directory = await organizationReportsApi.readOrganizationReportDirectory(db, adminUid);
+  assert.ok(directory.stores.some((store) => store.members.some((member) =>
+    member.uid === employeeUid && member.status === "ACTIVE")));
+  assert.ok(directory.stores.some((store) => store.members.some((member) =>
+    member.uid === inactiveEmployeeUid && member.status === "INACTIVE")));
+  assert.ok(directory.stores.every((store) => store.members.every((member) =>
+    member.role === "EMPLOYEE" || member.role === "LEADER")));
+
+  const report = await organizationReportsApi.createOrganizationReport(db, adminUid, {
+    targetUid: employeeUid,
+    category: "NEGATIVE",
+    description: "Relato inicial sobre o atendimento.",
+    incidentStoreId: "matriz",
+    occurredAt: "2026-10-10",
+  });
+  await organizationReportsApi.createOrganizationReport(db, adminUid, {
+    targetUid: employeeUid,
+    category: "POSITIVE",
+    description: "Outro relato, sem limite por pessoa.",
+    incidentStoreId: "loja-2",
+    occurredAt: null,
+  });
+  const leaderReport = await organizationReportsApi.createOrganizationReport(db, adminUid, {
+    targetUid: targetLeaderUid,
+    category: "INFORMATIVE",
+    description: "Relato sobre uma liderança.",
+    incidentStoreId: "loja-2",
+    occurredAt: null,
+  });
+
+  assert.equal(report.report.reporterUid, adminUid);
+  assert.equal(report.report.reporterName, "Administradora responsável");
+  assert.equal(report.report.targetStoreId, "loja-2");
+  assert.equal(report.report.incidentStoreId, "matriz");
+  assert.equal(report.report.category, "NEGATIVE");
+  assert.equal(report.report.revisionCount, 1);
+  assert.ok(report.report.createdAt);
+  assert.equal(report.report.occurredAt.slice(0, 10), "2026-10-10");
+  assert.equal(leaderReport.report.targetRole, "LEADER");
+
+  const oldLeaderReports = await organizationReportsApi.readOrganizationReports(db, leaderUid, employeeUid);
+  assert.equal(oldLeaderReports.reports.length, 2);
+  assert.equal(oldLeaderReports.reports[0].targetUid, employeeUid);
+  await assert.rejects(organizationReportsApi.createOrganizationReport(db, leaderUid, {
+    targetUid: employeeUid,
+    category: "POSITIVE",
+    description: "Líder não pode criar relatos.",
+    incidentStoreId: "loja-2",
+  }), (error) => error instanceof invitationsApi.InvitationApiError && error.status === 403);
+  await assert.rejects(organizationReportsApi.readOrganizationReports(db, employeeUid, employeeUid),
+    (error) => error instanceof invitationsApi.InvitationApiError && error.status === 403);
+  await assert.rejects(organizationReportsApi.createOrganizationReport(db, adminUid, {
+    targetUid: adminUid,
+    category: "INFORMATIVE",
+    description: "Administradores não podem ser alvo de relatos.",
+    incidentStoreId: "matriz",
+  }), (error) => error instanceof invitationsApi.InvitationApiError && error.status === 404);
+
+  const corrected = await organizationReportsApi.correctOrganizationReport(db, secondAdminUid, {
+    reportId: report.report.id,
+    category: "INFORMATIVE",
+    description: "Descrição retificada com mais contexto.",
+    incidentStoreId: "loja-2",
+    occurredAt: "2026-10-11",
+    reason: "Complemento confirmado.",
+  });
+  assert.equal(corrected.report.revisionCount, 2);
+  assert.equal(corrected.report.description, "Descrição retificada com mais contexto.");
+  const revisionPage = await organizationReportsApi.readOrganizationReportRevisions(db, adminUid, report.report.id);
+  assert.deepEqual(revisionPage.revisions.map((revision) => revision.revision), [2, 1]);
+  assert.equal(revisionPage.revisions[0].changedByName, "Outra administradora");
+  assert.equal(revisionPage.revisions[0].reason, "Complemento confirmado.");
+  assert.ok(revisionPage.revisions[0].changedAt);
+  assert.equal(revisionPage.revisions[1].description, "Relato inicial sobre o atendimento.");
+
+  await targetCompany.collection("members").doc(employeeUid).update({ teamIds: ["new-team"] });
+  await assert.rejects(organizationReportsApi.readOrganizationReports(db, leaderUid, employeeUid),
+    (error) => error instanceof invitationsApi.InvitationApiError && error.status === 403);
+  const newLeaderReports = await organizationReportsApi.readOrganizationReports(db, nextLeaderUid, employeeUid);
+  assert.equal(newLeaderReports.reports.length, 2);
+  await assert.rejects(organizationReportsApi.readOrganizationReports(db, nextLeaderUid, targetLeaderUid),
+    (error) => error instanceof invitationsApi.InvitationApiError && error.status === 403);
 });

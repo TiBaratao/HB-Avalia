@@ -670,15 +670,17 @@ body,
 
 /* Tabela de pessoas no celular: cada pessoa vira um cartão, sem rolagem lateral */
 @media (max-width: 760px) {
-  .member-table,
-  .member-table tbody,
-  .member-table tr,
-  .member-table td {
+  :is(.member-table, .responsive-table) { min-width: 0; }
+
+  :is(.member-table, .responsive-table),
+  :is(.member-table, .responsive-table) tbody,
+  :is(.member-table, .responsive-table) tr,
+  :is(.member-table, .responsive-table) td {
     display: block;
     width: 100%;
   }
 
-  .member-table thead {
+  :is(.member-table, .responsive-table) thead {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -686,17 +688,17 @@ body,
     clip: rect(0 0 0 0);
   }
 
-  .member-table tr:not(.member-edit-row) {
+  :is(.member-table, .responsive-table) tr:not(.member-edit-row) {
     padding: 12px 0;
     border-bottom: 1px solid var(--line);
   }
 
-  .member-table td {
+  :is(.member-table, .responsive-table) td {
     padding: 3px 0;
     border: 0;
   }
 
-  .member-table td[data-label]::before {
+  :is(.member-table, .responsive-table) td[data-label]::before {
     content: attr(data-label);
     display: block;
     color: var(--text-muted);
@@ -704,7 +706,7 @@ body,
     font-weight: 600;
   }
 
-  .member-table .row-actions { padding-top: 6px; }
+  :is(.member-table, .responsive-table) .row-actions { padding-top: 6px; }
 }
 
 /* ==========================================================================
@@ -1626,5 +1628,263 @@ select:not([multiple]) {
   .live-panel,
   .live-stat {
     border-radius: 8px;
+  }
+}
+
+/* ==========================================================================
+   Sistema de página: largura de leitura, escala de espaçamento e alvos de toque
+   ========================================================================== */
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --content-max: 1180px;
+}
+
+/* Todas as páginas: mesma largura máxima, mesmo respiro e o mesmo espaço (16px) entre blocos. */
+.shell .shell-main .live-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--space-4);
+  max-width: var(--content-max);
+  padding: var(--space-6) var(--space-6) var(--space-7);
+}
+
+.shell .shell-main .live-content > * { margin: 0; }
+
+.shell .shell-main .live-content > .live-page-heading { margin-bottom: var(--space-2); }
+
+/* Controles: 40px no desktop (botões pequenos 34px); 44px em telas pequenas e de toque. */
+.live-app {
+  --control-height: 40px;
+}
+
+@media (max-width: 900px), (pointer: coarse) {
+  .shell .shell-main .live-content { padding: var(--space-4) var(--space-4) var(--space-7); }
+
+  .live-app :is(.button, .button-small) { min-height: 44px; }
+
+  .live-app :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) { min-height: 44px; }
+
+  .live-app .text-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+
+/* Correção de responsividade (320px): campos de data não podem ser mais largos que a coluna do formulário
+   (a data de Fim em Pesquisas passava 20px da tela). */
+.live-app input[type="date"] {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.live-app .two-inputs > * { min-width: 0; }
+
+/* Ranking: em telas até 1279px as duas listas (Colaboradores e Líderes) ficam uma abaixo da outra.
+   Lado a lado, cada coluna ficava com ~330px em tablet e o nome da pessoa era cortado para ~10px. */
+@media (max-width: 1279px) {
+  .ranking-groups { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Telas pequenas: nomes e subtítulos de listas quebram em linhas em vez de terminar em reticências.
+   Com o respiro novo (16px), alguns nomes passavam 2 a 8px do espaço e perdiam a última letra. */
+@media (max-width: 760px) {
+  .live-app :is(.evaluation-row-copy, .task-live-copy) :is(b, small) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+.administrative-report-target {
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.administrative-report-target.selected {
+  border-color: var(--primary);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--primary) 7%, var(--surface));
+}
+
+.administrative-report-target .text-link {
+  flex: 0 0 auto;
+}
+
+.administrative-report-form,
+.administrative-report-correction {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-subtle, var(--surface));
+}
+
+.administrative-report-form-heading h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.administrative-report-form-heading span,
+.administrative-report-meta,
+.administrative-report-entry-date {
+  color: var(--muted);
+  font-size: .86rem;
+}
+
+.administrative-report-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.administrative-report-fields label,
+.administrative-report-form label,
+.administrative-report-correction label {
+  min-width: 0;
+}
+
+.administrative-report-fields :is(input, select) {
+  margin-top: 6px;
+}
+
+.administrative-report-form .comment-label,
+.administrative-report-correction .comment-label {
+  display: grid;
+  gap: 6px;
+}
+
+.administrative-report-form textarea,
+.administrative-report-correction textarea {
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+}
+
+.administrative-report-list {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.administrative-report-entry {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-inline-start: 4px solid var(--muted);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.administrative-report-entry.category-positive {
+  border-inline-start-color: var(--success, #23844d);
+}
+
+.administrative-report-entry.category-negative {
+  border-inline-start-color: var(--danger, #bb3434);
+}
+
+.administrative-report-entry.category-informative {
+  border-inline-start-color: var(--primary);
+}
+
+.administrative-report-entry-heading,
+.administrative-report-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.administrative-report-category {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--surface-subtle, #f3f4f6);
+  font-size: .82rem;
+  font-weight: 700;
+}
+
+.administrative-report-category.category-positive { color: var(--success, #176b3a); }
+.administrative-report-category.category-negative { color: var(--danger, #a32323); }
+.administrative-report-category.category-informative { color: var(--primary); }
+
+.administrative-report-description {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.administrative-report-meta {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.administrative-report-actions {
+  justify-content: flex-start;
+}
+
+.administrative-report-correction {
+  margin-top: var(--space-2);
+}
+
+.administrative-report-history,
+.administrative-report-revisions {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.administrative-report-revision {
+  display: grid;
+  gap: 4px;
+  padding: var(--space-3);
+  border-inline-start: 2px solid var(--border);
+  background: var(--surface-subtle, #f7f7f7);
+}
+
+.administrative-report-revision small {
+  color: var(--muted);
+}
+
+.administrative-report-revision p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.administrative-report-more {
+  justify-self: center;
+}
+
+@media (max-width: 760px) {
+  .administrative-report-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .administrative-report-form,
+  .administrative-report-correction,
+  .administrative-report-entry {
+    padding: var(--space-3);
+  }
+
+  .administrative-report-target {
+    align-items: flex-start;
   }
 }

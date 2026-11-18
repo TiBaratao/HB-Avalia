@@ -28,6 +28,8 @@ O Firestore não mantém coleções vazias; cada caminho aparece após a primeir
 | `companies/{companyId}/cycles/{id}` | Períodos de avaliação |
 | `companies/{companyId}/evaluations/{id}` | Participantes, ciclo, situação e média |
 | `companies/{companyId}/evaluations/{id}/answers/{criterionId}` | Notas por critério |
+| `organizations/{organizationId}/administrativeReports/{id}` | Relatos de líderes e colaboradores, disponíveis somente por API autenticada |
+| `organizations/{organizationId}/administrativeReports/{id}/revisions/{revisionId}` | Versões imutáveis da criação e de retificações do relato |
 | `companies/{companyId}/surveys/{id}` | Pesquisas avulsas, público e perguntas |
 | `companies/{companyId}/surveys/{id}/responses/{id}` | Respostas sem identificação pessoal |
 | `companies/{companyId}/surveys/{id}/participants/{uid}` | Controle privado de resposta única |
@@ -35,7 +37,7 @@ O Firestore não mantém coleções vazias; cada caminho aparece após a primeir
 | `companies/{companyId}/checklistAssignments/{id}` | Tarefas atribuídas |
 | `companies/{companyId}/checklistAssignments/{id}/results/{itemId}` | Progresso por tarefa |
 
-`evaluationType: "EMPLOYEE"` representa a avaliação do líder sobre um colaborador. `evaluationType: "LEADER"` representa o feedback do colaborador sobre seu líder. As regras permitem que apenas administradores leiam feedbacks sobre líderes; líderes leem avaliações de colaboradores da equipe e colaboradores leem as próprias avaliações.
+`evaluationType: "EMPLOYEE"` representa a avaliação de desempenho de um colaborador. `evaluationType: "LEADER"` representa o feedback sobre um líder. Líderes e colaboradores continuam avaliando pessoas de suas equipes; administradores ativos das lojas operacionais também podem avaliar líderes e colaboradores de qualquer loja da organização pelo fluxo autenticado de avaliação organizacional. As regras permitem que apenas administradores leiam feedbacks sobre líderes; líderes leem avaliações de colaboradores da equipe e colaboradores leem as próprias avaliações.
 
 Líderes podem criar e administrar modelos de checklist para as equipes associadas ao próprio perfil e atribuí-los aos colaboradores ativos dessas equipes. Os modelos armazenam `createdById` e `teamIds` para identificar sua autoria e escopo. Administradores visualizam o panorama geral, identificam o líder responsável por cada modelo e podem editar, ativar, desativar ou excluir qualquer modelo. Colaboradores e líderes veem apenas as próprias atribuições na lista pessoal.
 
@@ -81,7 +83,7 @@ A publicação recorrente roda no Vercel Cron, em `/api/cron/publish-scheduled-c
 
 ## Validações do servidor e privacidade
 
-Os envios finais de avaliação, indicação de promoção, decisão administrativa e resposta de pesquisa passam pelas rotas autenticadas do Vercel (`/api/evaluations`, `/api/promotion-requests`, `/api/promotion-requests/{requestId}/decision` e `/api/surveys/responses`), que verificam o token do Firebase e gravam com o Admin SDK. O cliente ainda pode gravar rascunhos de avaliação. As regras do Firestore impedem o cliente de transformar o rascunho em resultado final ou gravar diretamente uma resposta ou indicação.
+Os envios finais de avaliação, avaliação organizacional de administradores, relatos administrativos, indicação de promoção, decisão administrativa e resposta de pesquisa passam pelas rotas autenticadas do Vercel (`/api/evaluations`, `/api/organization/evaluations`, `/api/organization/reports`, `/api/promotion-requests`, `/api/promotion-requests/{requestId}/decision` e `/api/surveys/responses`), que verificam o token do Firebase e gravam com o Admin SDK. O cliente pode gravar rascunhos de avaliações dentro da própria empresa; rascunhos organizacionais de administradores também passam pela rota autenticada. As regras do Firestore impedem o cliente de transformar o rascunho em resultado final, gravar diretamente uma resposta ou indicação, ou acessar/alterar relatos e versões diretamente.
 
 As médias das avaliações são calculadas pelo servidor a partir dos critérios ativos. A indicação busca até 30 avaliações concluídas do colaborador e recalcula as notas com base nas respostas armazenadas; o navegador não escolhe quais notas anexar. Na resposta de pesquisa, a definição das perguntas é lida do Firestore, cada pergunta é validada e o documento de resposta não recebe UID nem horário de envio. O marcador de participação permanece em uma coleção separada e só pode ser lido pela própria conta.
 

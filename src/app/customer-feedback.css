@@ -364,7 +364,9 @@
 
 .customer-feedback-market-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* Antes: 3 colunas fixas. Em 601–900px cada coluna ficava com ~207px, menos que os cartões de caixa
+     (252px), que vazavam para fora do cartão da loja. Agora as colunas se ajustam à largura disponível. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
   gap: 14px;
 }
 

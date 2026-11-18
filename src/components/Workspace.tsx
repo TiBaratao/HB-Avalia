@@ -15,6 +15,7 @@ import {
 } from "../../functions/promotion-scoring";
 import { getPromotionCareerProgress } from "../../functions/promotion-career-path";
 import { CompanyLogo } from "./CompanyLogo";
+import { AdministrativeReportsReadOnly, OrganizationReportsWorkspace } from "./AdministrativeReports";
 import { ThemeToggle } from "./ThemeProvider";
 import { CompanyInvitationsPanel } from "./CompanyInvitationsPanel";
 import {
@@ -83,8 +84,11 @@ import {
   loadPromotionHistory,
   loadSurveyResponsePage,
   MIN_SURVEY_RESPONSES_FOR_RESULTS,
+  loadOrganizationEvaluationDraftAnswers,
+  loadOrganizationEvaluationStores,
   loadWorkspaceData,
   saveEvaluationDraft,
+  saveOrganizationEvaluation,
   saveChecklistResult,
   saveChecklistTemplate,
   submitSurveyResponse,
@@ -99,10 +103,11 @@ import {
   updateTeam,
   updateCompanyName,
   type SurveyResponseCursor,
+  type OrganizationEvaluationStore,
   type WorkspaceData,
 } from "../lib/firebase/data";
 
-type Section = "overview" | "team" | "evaluations" | "ranking" | "cycles" | "surveys" | "checklists" | "settings" | "development" | "promotions" | "customerFeedback";
+type Section = "overview" | "team" | "evaluations" | "ranking" | "cycles" | "surveys" | "checklists" | "settings" | "development" | "promotions" | "customerFeedback" | "reports";
 type Notice = { kind: "error" | "success"; text: string } | null;
 
 const roleNames: Record<FirebaseRole, string> = {
@@ -227,6 +232,7 @@ export function Workspace({ user, companyId, onSignOut }: { user: User; companyI
     ? [
       { id: "overview", label: "Visão geral" }, { id: "team", label: "Pessoas e equipes" },
       { id: "evaluations", label: "Avaliações" }, { id: "ranking", label: "Ranking" },
+      { id: "reports", label: "Relatos" },
       { id: "cycles", label: "Configuração" },
       { id: "surveys", label: "Pesquisas" }, { id: "checklists", label: "Checklists" }, { id: "customerFeedback", label: "Avaliação de Clientes" }, { id: "promotions", label: "Promoções" }, { id: "settings", label: "Empresa" },
     ]
@@ -244,6 +250,8 @@ export function Workspace({ user, companyId, onSignOut }: { user: User; companyI
         ? <EvaluationsPage data={data} user={user} refresh={refresh} execute={execute} />
         : section === "ranking"
           ? role === "ADMIN" ? <RankingPage data={data}/> : <Overview data={data} user={user} execute={execute} onNavigate={setSection}/>
+          : section === "reports"
+            ? role === "ADMIN" ? <OrganizationReportsWorkspace/> : <Overview data={data} user={user} execute={execute} onNavigate={setSection}/>
         : section === "cycles"
           ? role === "ADMIN" ? <ConfigurationPage data={data} execute={execute} /> : <Overview data={data} user={user} execute={execute} onNavigate={setSection} />
         : section === "customerFeedback"
@@ -324,6 +332,7 @@ const sectionIcons: Record<Section, ReactNode> = {
   checklists: <ClipboardText size={18} weight="regular"/>,
   settings: <Buildings size={18} weight="regular"/>,
   customerFeedback: <Star size={18} weight="regular"/>,
+  reports: <ChatCircleText size={18} weight="regular"/>,
 };
 
 function Overview({ data, user, execute, onNavigate }: { data: WorkspaceData; user: User; execute: (operation: () => Promise<unknown>, message: string) => Promise<boolean>; onNavigate: (section: Section) => void }) {
@@ -716,6 +725,17 @@ function DevelopmentProfilePage({ data, employee, execute, onBack }: { data: Wor
   return <>
     <div className="development-back-row"><button type="button" className="text-link" onClick={onBack}><ArrowLeft size={16}/> Voltar para equipe</button></div>
     <PageHeading title={employee.name} subtitle={`${employee.email} · Cargo atual: ${employee.positionTitle || "Não informado"}`} />
+    {(profileEmployee.role === "EMPLOYEE" || profileEmployee.role === "LEADER")
+      && (isAdmin || (data.member.role === "LEADER" && profileEmployee.role === "EMPLOYEE"))
+      && <AdministrativeReportsReadOnly
+        target={{
+          uid: profileEmployee.uid,
+          name: profileEmployee.name,
+          role: profileEmployee.role,
+          storeId: data.company.storeId ?? "",
+          storeName: data.company.name,
+        }}
+      />}
     {data.developmentAccessAvailable === false && <div className="live-notice error" role="alert">O Firestore recusou a leitura dos dados de PDI para este perfil. Recarregue a página; se persistir, confira as permissões da conta nas regras do projeto.</div>}
     {data.restrictedPromotionHistory && <div className="live-notice" role="status">Registros antigos que incluem evidências de avaliações convencionais estão restritos à administração. As avaliações originais permanecem preservadas.</div>}
     {!isAdmin && !sharedTeamIds.length && <div className="form-alert error">Este colaborador não está mais em uma equipe compartilhada com você. O PDI fica disponível somente para liderança da equipe.</div>}
@@ -1205,6 +1225,7 @@ function AdminEvaluationDrilldown({ data }: { data: WorkspaceData }) {
 
   return <>
     <PageHeading title="Avaliações" subtitle="Explore os resultados por setor, liderança e colaborador."/>
+    <OrganizationAdminEvaluationPanel evaluatorId={data.member.uid}/>
     <section className="live-panel">
       <div className="live-panel-heading"><div><nav className="drill-breadcrumb" aria-label="Caminho da consulta">
           <button type="button" aria-current={!departmentId ? "page" : undefined} onClick={() => { setDepartmentId(""); setLeaderId(""); }}>Todos os setores</button>
@@ -1222,6 +1243,163 @@ function AdminEvaluationDrilldown({ data }: { data: WorkspaceData }) {
       </>}
     </section>
   </>;
+}
+
+function OrganizationAdminEvaluationPanel({ evaluatorId }: { evaluatorId: string }) {
+  const [stores, setStores] = useState<OrganizationEvaluationStore[]>([]);
+  const [selectedStoreId, setSelectedStoreId] = useState("");
+  const [selectedTarget, setSelectedTarget] = useState<{ storeId: string; uid: string } | null>(null);
+  const [search, setSearch] = useState("");
+  const [roleFilter, setRoleFilter] = useState<"" | "LEADER" | "EMPLOYEE">("");
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [notice, setNotice] = useState<Notice>(null);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    try {
+      const next = await loadOrganizationEvaluationStores();
+      setStores(next);
+      setLoadError("");
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : "Não foi possível carregar as lojas.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { void refresh(); }, [refresh]);
+
+  const activeStoreId = stores.some((store) => store.storeId === selectedStoreId)
+    ? selectedStoreId
+    : stores[0]?.storeId ?? "";
+  const activeStore = stores.find((store) => store.storeId === activeStoreId);
+  const selectedStore = stores.find((store) => store.storeId === selectedTarget?.storeId);
+  const target = selectedStore?.members.find((member) => member.uid === selectedTarget?.uid);
+  const cycle = selectedStore?.cycle;
+  const type: FirebaseEvaluationType | null = target
+    ? target.role === "LEADER" ? "LEADER" : "EMPLOYEE"
+    : null;
+  const criteria = type && selectedStore ? selectedStore.criteria[type] : [];
+  const existingEvaluation = target?.evaluation ?? null;
+  const draft: EvaluationWithId | undefined = target && type && cycle && existingEvaluation?.status === "DRAFT"
+    ? {
+      id: existingEvaluation.id,
+      cycleId: cycle.id,
+      evaluatorId,
+      evaluatedUserId: target.uid,
+      type,
+      status: "DRAFT",
+      comment: existingEvaluation.comment,
+    }
+    : undefined;
+  const loadDraftAnswers = useCallback((_companyId: string, evaluationId: string) =>
+    loadOrganizationEvaluationDraftAnswers(selectedTarget?.storeId ?? "", evaluationId), [selectedTarget?.storeId]);
+
+  if (selectedTarget && selectedStore && target && type && cycle) {
+    return <section className="live-panel">
+      <div className="live-panel-heading"><div><h2>Avaliar {target.name}</h2><p>{selectedStore.name} · {cycle.name}</p></div></div>
+      <AssessmentForm
+        key={`${selectedStore.storeId}-${target.uid}-${cycle.id}`}
+        target={target}
+        cycleId={cycle.id}
+        criteria={criteria}
+        companyId=""
+        evaluatorId={evaluatorId}
+        type={type}
+        showAdministrativeReports
+        reportStoreName={selectedStore.name}
+        draft={draft}
+        loadDraftAnswers={loadDraftAnswers}
+        onCancel={() => { setSelectedTarget(null); void refresh(); }}
+        onSaveDraft={async (form, evaluationId) => {
+          setNotice(null);
+          try {
+            const result = await saveOrganizationEvaluation({
+              action: "saveDraft",
+              storeId: selectedStore.storeId,
+              cycleId: cycle.id,
+              targetUid: target.uid,
+              type,
+              comment: form.comment,
+              answers: form.answers,
+              evaluationId,
+            });
+            return result.evaluationId;
+          } catch (error) {
+            setNotice({ kind: "error", text: error instanceof Error ? error.message : "Não foi possível salvar o rascunho." });
+            return undefined;
+          }
+        }}
+        onSubmit={async (form, evaluationId) => {
+          setNotice(null);
+          try {
+            await saveOrganizationEvaluation({
+              action: "submit",
+              storeId: selectedStore.storeId,
+              cycleId: cycle.id,
+              targetUid: target.uid,
+              type,
+              comment: form.comment,
+              answers: form.answers,
+              evaluationId,
+            });
+            await refresh();
+            setSelectedTarget(null);
+            setNotice({ kind: "success", text: "Avaliação enviada com sucesso." });
+          } catch (error) {
+            setNotice({ kind: "error", text: error instanceof Error ? error.message : "Não foi possível enviar a avaliação." });
+          }
+        }}
+      />
+      {notice && <p className={`live-notice ${notice.kind}`}>{notice.text}</p>}
+    </section>;
+  }
+
+  const term = search.trim().toLocaleLowerCase("pt-BR");
+  const visibleMembers = activeStore?.members.filter((member) =>
+    (!roleFilter || member.role === roleFilter)
+    && (!term || member.name.toLocaleLowerCase("pt-BR").includes(term)
+      || member.teamNames.some((teamName) => teamName.toLocaleLowerCase("pt-BR").includes(term))),
+  ) ?? [];
+
+  return <section className="live-panel">
+    <div className="live-panel-heading"><div><h2>Avaliar em qualquer loja</h2><p>As avaliações usam o ciclo e os critérios da unidade escolhida.</p></div></div>
+    {notice && <p className={`live-notice ${notice.kind}`} role={notice.kind === "error" ? "alert" : "status"}>{notice.text}</p>}
+    {loadError && <p className="form-alert error" role="alert">{loadError}</p>}
+    {loading ? <p>Carregando lojas e pessoas…</p> : stores.length ? <>
+      <div className="filter-bar" aria-label="Filtros de avaliação organizacional">
+        <label className="filter-field">Loja<select className="filter-input" value={activeStoreId} onChange={(event) => { setSelectedStoreId(event.target.value); setSearch(""); }}>
+          {stores.map((store) => <option key={store.storeId} value={store.storeId}>{store.name}</option>)}
+        </select></label>
+        <label className="filter-field filter-field-grow">Buscar pessoa ou equipe<input className="filter-input" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Nome ou equipe"/></label>
+        <label className="filter-field">Perfil<select className="filter-input" value={roleFilter} onChange={(event) => setRoleFilter(event.target.value as "" | "LEADER" | "EMPLOYEE")}>
+          <option value="">Todos</option><option value="LEADER">Líderes</option><option value="EMPLOYEE">Colaboradores</option>
+        </select></label>
+      </div>
+      {!activeStore?.cycle && <p className="subtle-note">Esta loja não tem um ciclo aberto no momento; não é possível enviar avaliações agora.</p>}
+      {activeStore && <div className="task-list-live">
+        {visibleMembers.map((member) => {
+          const memberType: FirebaseEvaluationType = member.role === "LEADER" ? "LEADER" : "EMPLOYEE";
+          const hasCriteria = activeStore.criteria[memberType].length > 0;
+          const submitted = member.evaluation?.status === "SUBMITTED";
+          const canEvaluate = Boolean(activeStore.cycle && hasCriteria && !submitted);
+          return <div className="task-live" key={`${activeStore.storeId}-${member.uid}`}>
+            <span className="live-avatar">{initials(member.name)}</span>
+            <span className="task-live-copy"><b>{member.name}</b><small>{roleNames[member.role]} · {member.teamNames.join(", ") || "Sem equipe"}</small></span>
+            {submitted
+              ? <span className="status-chip done">Concluída · {member.evaluation?.averageScore?.toFixed(1) ?? "—"}</span>
+              : <button type="button" className="button button-primary button-small" disabled={!canEvaluate} onClick={() => {
+                setSelectedTarget({ storeId: activeStore.storeId, uid: member.uid });
+                setNotice(null);
+              }}>{member.evaluation?.status === "DRAFT" ? "Continuar rascunho" : "Avaliar"}</button>}
+            {!hasCriteria && !submitted && <small>Sem critérios ativos</small>}
+          </div>;
+        })}
+        {!visibleMembers.length && <EmptyState title="Nenhuma pessoa encontrada" text={term ? "Ajuste os filtros para ver outras pessoas." : "Esta loja não possui líderes ou colaboradores ativos."}/>}
+      </div>}
+    </> : <EmptyState title="Nenhuma loja disponível" text="Seu acesso organizacional não está vinculado a uma loja ativa."/>}
+  </section>;
 }
 
 function PersonalEvaluations({ data, user, refresh, execute }: { data: WorkspaceData; user: User; refresh: (quiet?: boolean) => Promise<void>; execute: (operation: () => Promise<unknown>, message: string) => Promise<boolean> }) {
@@ -1243,6 +1421,8 @@ function PersonalEvaluations({ data, user, refresh, execute }: { data: Workspace
       companyId={data.company.id ?? ""}
       evaluatorId={user.uid}
       type={criteriaType}
+      showAdministrativeReports={data.member.role === "LEADER" && criteriaType === "EMPLOYEE"}
+      reportStoreName={data.company.name}
       draft={data.evaluations.find((item) =>
         item.status === "DRAFT" &&
         item.cycleId === currentCycle?.id &&
@@ -1270,7 +1450,7 @@ function PersonalEvaluations({ data, user, refresh, execute }: { data: Workspace
   </>;
 }
 
-function AssessmentForm({ target, cycleId, criteria, companyId, evaluatorId, type, draft, onCancel, onSaveDraft, onSubmit }: { target: CompanyMember; cycleId: string; criteria: WorkspaceData["criteria"]; companyId: string; evaluatorId: string; type: FirebaseEvaluationType; draft?: EvaluationWithId; onCancel: () => void; onSaveDraft: (input: Parameters<typeof submitEvaluation>[0], evaluationId?: string) => Promise<string | undefined>; onSubmit: (input: Parameters<typeof submitEvaluation>[0], evaluationId: string) => Promise<void> }) {
+function AssessmentForm({ target, cycleId, criteria, companyId, evaluatorId, type, draft, loadDraftAnswers = loadEvaluationAnswers, showAdministrativeReports = false, reportStoreName, onCancel, onSaveDraft, onSubmit }: { target: Pick<CompanyMember, "uid" | "name" | "role">; cycleId: string; criteria: WorkspaceData["criteria"]; companyId: string; evaluatorId: string; type: FirebaseEvaluationType; draft?: EvaluationWithId; loadDraftAnswers?: (companyId: string, evaluationId: string) => Promise<Array<{ criterionId: string; score: number }>>; showAdministrativeReports?: boolean; reportStoreName?: string; onCancel: () => void; onSaveDraft: (input: Parameters<typeof submitEvaluation>[0], evaluationId?: string) => Promise<string | undefined>; onSubmit: (input: Parameters<typeof submitEvaluation>[0], evaluationId: string) => Promise<void> }) {
   const [scores, setScores] = useState<Record<string, number>>({});
   const [comment, setComment] = useState(draft?.comment ?? "");
   const [draftId, setDraftId] = useState(draft?.id);
@@ -1282,7 +1462,7 @@ function AssessmentForm({ target, cycleId, criteria, companyId, evaluatorId, typ
   useEffect(() => {
     if (!draft) return;
     let active = true;
-    loadEvaluationAnswers(companyId, draft.id)
+    loadDraftAnswers(companyId, draft.id)
       .then((answers) => {
         if (!active) return;
         setScores(Object.fromEntries(answers.map((answer) => [answer.criterionId, answer.score])));
@@ -1294,7 +1474,7 @@ function AssessmentForm({ target, cycleId, criteria, companyId, evaluatorId, typ
         setBusy(false);
       });
     return () => { active = false; };
-  }, [companyId, draft]);
+  }, [companyId, draft, loadDraftAnswers]);
 
   function handleRatingKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>, criterionId: string, value: number) {
     const nextValue = event.key === "ArrowRight" || event.key === "ArrowDown" ? Math.min(5, value + 1)
@@ -1349,6 +1529,13 @@ function AssessmentForm({ target, cycleId, criteria, companyId, evaluatorId, typ
   return <section className="live-panel assessment-panel"><div className="rating-guide"><b>{type === "EMPLOYEE" ? "Como foi o desempenho neste ciclo?" : "Como tem sido sua experiência com esta liderança?"}</b><span>Selecione uma nota de 1 a 5 para cada critério.</span><div className="scale-legend"><span>1 · Precisa melhorar</span><span>5 · Excelente</span></div></div>
     {draft && <p className="subtle-note">Você está retomando um rascunho. Suas respostas salvas estão preenchidas.</p>}
     {loadError && <p className="form-alert error" role="alert">{loadError}</p>}
+    {showAdministrativeReports && (target.role === "EMPLOYEE" || target.role === "LEADER") && <>
+      <p className="subtle-note">Relatos são informações complementares e não alteram as notas automaticamente.</p>
+      <AdministrativeReportsReadOnly
+        target={{ uid: target.uid, name: target.name, role: target.role, storeName: reportStoreName }}
+        compact
+      />
+    </>}
     {criteria.map((criterion) => <div className="rating-row" key={criterion.id}><div className="rating-name" id={`rating-name-${criterion.id}`}><b>{criterion.name}</b><span>{scores[criterion.id] ? `${scores[criterion.id]} de 5` : "Selecione uma nota"}</span></div><div className="rating-buttons" role="radiogroup" aria-label={criterion.name}>{[1, 2, 3, 4, 5].map((value) => { const selected = scores[criterion.id] === value; return <button type="button" key={value} ref={(node) => { if (node) ratingRefs.current[`${criterion.id}-${value}`] = node; }} tabIndex={selected || (!scores[criterion.id] && value === 1) ? 0 : -1} className={selected ? "selected" : ""} role="radio" aria-checked={selected} aria-label={`${value} de 5`} onClick={() => setScores((current) => ({ ...current, [criterion.id]: value }))} onKeyDown={(event) => handleRatingKeyDown(event, criterion.id, value)}>{value}</button>; })}</div></div>)}
     {!criteria.length && <EmptyState title="Critérios não configurados" text="Peça à administração para cadastrar os critérios de avaliação."/>}
     <label className="comment-label">Comentário <span>Opcional</span><textarea value={comment} onChange={(event) => setComment(event.target.value)} rows={4} placeholder="Escreva um comentário construtivo…"/></label>
@@ -2370,7 +2557,7 @@ function AdminAssignmentsManager({ data, execute }: { data: WorkspaceData; execu
     </div>
     {rows.length
       ? filteredRows.length
-        ? <div className="live-table-wrap"><table className="live-table"><thead><tr><th>Checklist</th><th>Pessoa</th><th>Prazo</th><th>Situação</th><th>Ação</th></tr></thead><tbody>{filteredRows.slice(0, 300).map((row) => <tr key={row.assignment.id}><td><b>{row.assignment.name}</b><small className="table-subline">{row.completedItems}/{row.totalItems} tarefas concluídas</small></td><td>{row.personName}</td><td>{row.assignment.dueAt ? formatDate(row.assignment.dueAt) : "Sem prazo"}</td><td><span className={`status-chip ${row.status === "COMPLETED" ? "done" : row.status === "OVERDUE" ? "overdue" : "pending"}`}>{statusLabels[row.status]}</span></td><td><ConfirmButton dialogTitle="Cancelar atribuição" description={<>Cancelar o checklist <b>{row.assignment.name}</b> de <b>{row.personName}</b>? As tarefas e observações já registradas nessa atribuição serão removidas.</>} confirmLabel="Cancelar atribuição" busyLabel="Cancelando…" onConfirm={() => execute(() => deleteChecklistAssignment(data.company.id ?? "", row.assignment.id), "Atribuição cancelada.")}>Cancelar</ConfirmButton></td></tr>)}{filteredRows.length > 300 && <tr><td colSpan={5}>Mostrando as 300 primeiras de {filteredRows.length} atribuições. Use a busca para refinar.</td></tr>}</tbody></table></div>
+        ? <div className="live-table-wrap"><table className="live-table responsive-table"><thead><tr><th>Checklist</th><th>Pessoa</th><th>Prazo</th><th>Situação</th><th>Ação</th></tr></thead><tbody>{filteredRows.slice(0, 300).map((row) => <tr key={row.assignment.id}><td><b>{row.assignment.name}</b><small className="table-subline">{row.completedItems}/{row.totalItems} tarefas concluídas</small></td><td data-label="Pessoa">{row.personName}</td><td data-label="Prazo">{row.assignment.dueAt ? formatDate(row.assignment.dueAt) : "Sem prazo"}</td><td data-label="Situação"><span className={`status-chip ${row.status === "COMPLETED" ? "done" : row.status === "OVERDUE" ? "overdue" : "pending"}`}>{statusLabels[row.status]}</span></td><td><ConfirmButton dialogTitle="Cancelar atribuição" description={<>Cancelar o checklist <b>{row.assignment.name}</b> de <b>{row.personName}</b>? As tarefas e observações já registradas nessa atribuição serão removidas.</>} confirmLabel="Cancelar atribuição" busyLabel="Cancelando…" onConfirm={() => execute(() => deleteChecklistAssignment(data.company.id ?? "", row.assignment.id), "Atribuição cancelada.")}>Cancelar</ConfirmButton></td></tr>)}{filteredRows.length > 300 && <tr><td colSpan={5}>Mostrando as 300 primeiras de {filteredRows.length} atribuições. Use a busca para refinar.</td></tr>}</tbody></table></div>
         : <EmptyState title="Nenhuma atribuição encontrada" text="Ajuste a busca ou a situação para ver outras atribuições."/>
       : <EmptyState title="Nenhum checklist atribuído" text="As atribuições feitas pela administração aparecerão aqui."/>}
   </section>;
@@ -2778,8 +2965,10 @@ function EvaluationDetailsDialog({ item, data, onClose }: { item: EvaluationWith
   }, [data.company.id, item.id]);
   const evaluator = data.members.find((member) => member.uid === item.evaluatorId);
   const evaluatee = data.members.find((member) => member.uid === item.evaluatedUserId);
+  const evaluatorName = evaluator?.name ?? item.evaluatorName ?? "Pessoa";
+  const evaluatorLabel = item.evaluatorStoreName ? `${evaluatorName} · ${item.evaluatorStoreName}` : evaluatorName;
   return <Modal title="Detalhes da avaliação" onClose={onClose} actions={<button type="button" className="button button-outline" onClick={onClose}>Fechar</button>}>
-    <div className="evaluation-detail-heading"><span>{item.type === "LEADER" ? "Feedback sobre liderança" : "Desempenho de colaborador"}</span><b>{evaluator?.name ?? "Pessoa"} avaliou {evaluatee?.name ?? "Pessoa"}</b><small>Média: {item.averageScore?.toFixed(2) ?? "—"} / 5</small></div>
+    <div className="evaluation-detail-heading"><span>{item.type === "LEADER" ? "Feedback sobre liderança" : "Desempenho de colaborador"}</span><b>{evaluatorLabel} avaliou {evaluatee?.name ?? "Pessoa"}</b><small>Média: {item.averageScore?.toFixed(2) ?? "—"} / 5</small></div>
     {error && <p className="form-alert error" role="alert">{error}</p>}
     {answers ? <div className="evaluation-detail-list">{answers.map((answer) => <div key={answer.id}><span>{data.criteria.find((criterion) => criterion.id === answer.criterionId)?.name ?? "Critério"}</span><b>{answer.score} / 5</b></div>)}</div> : <p>Carregando respostas…</p>}
     {item.comment && <div className="evaluation-detail-comment"><b>Comentário</b><p>{item.comment}</p></div>}
@@ -2789,7 +2978,9 @@ function EvaluationDetailsDialog({ item, data, onClose }: { item: EvaluationWith
 function EvaluationListItem({ item, data, detailed = false, onOpen }: { item: EvaluationWithId; data: WorkspaceData; detailed?: boolean; onOpen?: () => void }) {
   const evaluator = data.members.find((member) => member.uid === item.evaluatorId);
   const evaluatee = data.members.find((member) => member.uid === item.evaluatedUserId);
-  return <div className="evaluation-row"><span className="evaluation-row-type">{item.type === "LEADER" ? "Liderança" : "Desempenho"}</span><span className="evaluation-row-copy"><b>{evaluator?.name ?? "Pessoa"} avaliou {evaluatee?.name ?? "Pessoa"}</b><small>{data.cycles.find((cycle) => cycle.id === item.cycleId)?.name ?? "Ciclo"}</small></span><strong>{item.averageScore?.toFixed(2) ?? "—"}</strong>{detailed && <button className="text-link" onClick={onOpen}>Detalhes <ArrowUpRight size={14} aria-hidden="true"/></button>}</div>;
+  const evaluatorName = evaluator?.name ?? item.evaluatorName ?? "Pessoa";
+  const evaluatorLabel = item.evaluatorStoreName ? `${evaluatorName} · ${item.evaluatorStoreName}` : evaluatorName;
+  return <div className="evaluation-row"><span className="evaluation-row-type">{item.type === "LEADER" ? "Liderança" : "Desempenho"}</span><span className="evaluation-row-copy"><b>{evaluatorLabel} avaliou {evaluatee?.name ?? "Pessoa"}</b><small>{data.cycles.find((cycle) => cycle.id === item.cycleId)?.name ?? "Ciclo"}</small></span><strong>{item.averageScore?.toFixed(2) ?? "—"}</strong>{detailed && <button className="text-link" onClick={onOpen}>Detalhes <ArrowUpRight size={14} aria-hidden="true"/></button>}</div>;
 }
 
 function PageHeading({ eyebrow, title, subtitle }: { eyebrow?: string; title: string; subtitle: string }) {

@@ -12,7 +12,13 @@ As Firestore Security Rules agora exigem simultaneamente:
 
 Essa condição vale também para acessos diretos ao próprio documento de membro, participante de pesquisa e checklist/resultado atribuído ao usuário. Claims ou valores de `companyId` enviados pelo navegador não substituem o perfil e o membership.
 
-As APIs server-side de avaliações, pesquisas, convites, promoções e administração de avaliações de clientes verificam o mesmo vínculo antes de ler ou modificar dados. A publicação agendada de checklists também ignora memberships ativos cujo perfil já aponta para outra empresa. A aceitação de convites continua vinculando uma conta a uma única empresa, e a repetição de um convite aceito só retorna sucesso se o perfil e o membership ainda estiverem ativos e consistentes.
+As APIs server-side de avaliações, pesquisas, convites, promoções e administração de avaliações de clientes verificam o mesmo vínculo antes de ler ou modificar dados. A exceção é `/api/organization/evaluations`: uma administradora ativa de uma loja operacional pode consultar pessoas ativas e avaliar líderes ou colaboradores de qualquer loja operacional da mesma organização. O servidor valida o membership ADMIN de origem, os mapeamentos confirmados de origem e destino, o ciclo e os critérios da loja avaliada; os dados da avaliação são gravados no tenant dessa loja. Isso não concede leitura direta do Firestore nem altera o vínculo da conta. A publicação agendada de checklists também ignora memberships ativos cujo perfil já aponta para outra empresa. A aceitação de convites continua vinculando uma conta a uma única empresa, e a repetição de um convite aceito só retorna sucesso se o perfil e o membership ainda estiverem ativos e consistentes.
+
+## Relatos administrativos
+
+Os relatos ficam em `organizations/{organizationId}/administrativeReports/{reportId}` para que consultas entre lojas não misturem nem movam os dados dos tenants. Somente administradores ativos podem pesquisar e registrar relatos positivos, negativos ou informativos sobre líderes e colaboradores. A API grava o autor e o horário do servidor, a loja de vínculo da pessoa e a loja do acontecimento; relatos não dependem de ciclo e não alteram notas. A coleção e o histórico de versões negam acesso direto pelo cliente nas regras do Firestore.
+
+Administradores ativos podem consultar relatos de todas as lojas e retificá-los com justificativa. Cada criação ou retificação acrescenta uma versão imutável, mantendo o conteúdo anterior. Líderes só podem consultar relatos de colaboradores ativos que compartilham atualmente uma equipe no mesmo tenant; a autorização é verificada no servidor em cada leitura, então a mudança de equipe remove o acesso do líder anterior aos relatos históricos. Colaboradores e pessoas citadas não recebem acesso aos relatos. As avaliações exibem relatos como informação complementar de leitura, sem calcular ou alterar resultados automaticamente.
 
 ## Avaliações de clientes
 
