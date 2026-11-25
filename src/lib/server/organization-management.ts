@@ -1,7 +1,11 @@
 import "server-only";
 
 import { FieldValue } from "firebase-admin/firestore";
-import { hasActiveDirectorGrant } from "./director-access-core.js";
+import {
+  hasActiveDirectorGrant,
+  hasActiveOrganizationAdmin,
+  hasActiveOrganizationAdminTransaction,
+} from "./director-access-core.js";
 import { getAdminFirestore } from "./firebase-admin-app.js";
 import { InvitationApiError } from "./invitation-errors.js";
 import { buildStoreAnalytics } from "./organization-analytics-core.js";
@@ -45,7 +49,7 @@ function requireTransferTeams(value: unknown) {
   return teamIds;
 }
 
-async function assertDirectorTransaction(
+async function assertOrganizationManagerTransaction(
   transaction: FirebaseFirestore.Transaction,
   db: FirebaseFirestore.Firestore,
   uid: string,
@@ -55,13 +59,16 @@ async function assertDirectorTransaction(
   const organizationRef = db.collection("organizations").doc(ORGANIZATION_ID);
   const organizationSnapshot = await transaction.get(organizationRef);
   const directorSnapshot = await transaction.get(organizationRef.collection("directors").doc(uid));
-  if (!hasActiveDirectorGrant(
+  const isDirector = hasActiveDirectorGrant(
     organizationSnapshot.data(),
     directorSnapshot.data(),
     uid,
     email,
-  )) {
-    throw new InvitationApiError("Somente o Diretor ativo pode gerenciar usuários e transferências.", 403);
+  );
+  if (!isDirector) {
+    if (!await hasActiveOrganizationAdminTransaction(transaction, db, uid, email, ORGANIZATION_ID)) {
+      throw new InvitationApiError("Somente o Diretor ou administradores ativos das lojas podem gerenciar a organização.", 403);
+    }
   }
   const stores = await Promise.all(storeIds.map(async (storeId) => {
     const snapshot = await transaction.get(organizationRef.collection("stores").doc(storeId));
@@ -90,13 +97,14 @@ export async function readOrganizationManagement(uid: string, emailValue: unknow
     organizationRef.collection("directors").doc(uid).get(),
     organizationRef.collection("stores").get(),
   ]);
-  if (!hasActiveDirectorGrant(
+  const isDirector = hasActiveDirectorGrant(
     organizationSnapshot.data(),
     directorSnapshot.data(),
     uid,
     email,
-  )) {
-    throw new InvitationApiError("Somente o Diretor ativo pode acessar a gestão organizacional.", 403);
+  );
+  if (!isDirector && !await hasActiveOrganizationAdmin(db, uid, email, ORGANIZATION_ID)) {
+    throw new InvitationApiError("Somente o Diretor ou administradores ativos das lojas podem acessar a gestão organizacional.", 403);
   }
   const stores = await Promise.all(storeSnapshot.docs.map(async (snapshot) => {
     const store = snapshot.data();
@@ -335,7 +343,7 @@ export async function transferOrganizationMember(uid: string, emailValue: unknow
   const organizationRef = db.collection("organizations").doc(ORGANIZATION_ID);
   const auditRef = organizationRef.collection("transfers").doc();
   await db.runTransaction(async (transaction) => {
-    const stores = await assertDirectorTransaction(
+    const stores = await assertOrganizationManagerTransaction(
       transaction,
       db,
       uid,

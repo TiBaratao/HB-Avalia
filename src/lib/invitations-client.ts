@@ -25,6 +25,7 @@ export interface PublicInvitation {
 export interface CompanyAccess {
   accessType: "COMPANY";
   companyId: string;
+  organizationDashboard?: OrganizationAdminDashboardAccess;
 }
 
 export interface DirectorStoreAccess {
@@ -42,6 +43,15 @@ export interface DirectorAccess {
   organizationName: string;
   stores: DirectorStoreAccess[];
 }
+
+export interface OrganizationAdminDashboardAccess {
+  accessType: "ORGANIZATION_ADMIN";
+  organizationId: string;
+  organizationName: string;
+  stores: DirectorStoreAccess[];
+}
+
+export type OrganizationDashboardAccess = DirectorAccess | OrganizationAdminDashboardAccess;
 
 export interface OrganizationManagementMember {
   uid: string;
@@ -159,6 +169,14 @@ export async function fetchCurrentAccess(): Promise<CurrentAccess> {
   }
   if (access.accessType === "COMPANY" && typeof access.companyId !== "string") {
     throw new Error("O servidor retornou um vínculo de empresa inválido.");
+  }
+  if (access.accessType === "COMPANY" && access.organizationDashboard
+    && (access.organizationDashboard.accessType !== "ORGANIZATION_ADMIN"
+      || typeof access.organizationDashboard.organizationId !== "string"
+      || typeof access.organizationDashboard.organizationName !== "string"
+      || !Array.isArray(access.organizationDashboard.stores)
+      || access.organizationDashboard.stores.some((store) => !store.storeId || !store.companyId))) {
+    throw new Error("O servidor retornou uma autorização organizacional inválida.");
   }
   if (access.accessType !== "DIRECTOR" && access.accessType !== "COMPANY") {
     throw new Error("O servidor retornou um perfil de acesso inválido.");

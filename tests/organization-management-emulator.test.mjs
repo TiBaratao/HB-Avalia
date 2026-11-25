@@ -6,6 +6,7 @@ const projectId = process.env.GCLOUD_PROJECT || "demo-hb-avalia";
 let app;
 let db;
 let invitationsApi;
+let directorAccessApi;
 let organizationManagementApi;
 let organizationEvaluationsApi;
 let organizationReportsApi;
@@ -20,6 +21,7 @@ before(async () => {
   app = initializeApp({ projectId }, "hb-avalia-server");
   db = getFirestore(app);
   invitationsApi = await import("../src/lib/server/invitations.ts");
+  directorAccessApi = await import("../src/lib/server/director-access.ts");
   organizationManagementApi = await import("../src/lib/server/organization-management.ts");
   organizationEvaluationsApi = await import("../src/lib/server/organization-evaluations.ts");
   organizationReportsApi = await import("../src/lib/server/organization-reports.ts");
@@ -77,7 +79,7 @@ function tokenFrom(result) {
   return new URL(result.inviteUrl).hash.slice(1);
 }
 
-test("only the Director can issue, list, resend and cancel store administrator invitations", async () => {
+test("the Director can issue, list, resend and cancel store administrator invitations", async () => {
   const fixture = await createOrganizationFixture();
   const matrixCompany = db.collection("companies").doc(fixture.sourceCompanyId);
   await Promise.all([
@@ -253,7 +255,7 @@ test("Director transfer changes the active tenant, synchronizes rosters and pres
     .collection("transfers").doc(result.transferId).get()).exists, true);
 });
 
-test("transfers reject non-Directors, invalid target mappings and unconfirmed users", async () => {
+test("transfers reject non-managers, invalid target mappings and unconfirmed users", async () => {
   const fixture = await createOrganizationFixture();
   const memberUid = `employee-${randomUUID()}`;
   const sourceCompany = db.collection("companies").doc(fixture.sourceCompanyId);
@@ -282,6 +284,98 @@ test("transfers reject non-Directors, invalid target mappings and unconfirmed us
   );
   assert.equal((await db.collection("userProfiles").doc(memberUid).get()).get("companyId"), fixture.sourceCompanyId);
   assert.equal((await db.collection("companies").doc(fixture.targetCompanyId).collection("members").doc(memberUid).get()).exists, false);
+});
+
+test("active organization store admins can use the Director dashboard and organization management", async () => {
+  const fixture = await createOrganizationFixture();
+  const adminUid = `store-admin-${randomUUID()}`;
+  const employeeUid = `employee-${randomUUID()}`;
+  const inactiveAdminUid = `inactive-admin-${randomUUID()}`;
+  const externalAdminUid = `external-admin-${randomUUID()}`;
+  const sourceCompany = db.collection("companies").doc(fixture.sourceCompanyId);
+  const targetCompany = db.collection("companies").doc(fixture.targetCompanyId);
+  const externalCompany = db.collection("companies").doc(`external-${randomUUID()}`);
+  await Promise.all([
+    db.collection("userProfiles").doc(adminUid).set({ companyId: fixture.sourceCompanyId }),
+    sourceCompany.collection("members").doc(adminUid).set({
+      uid: adminUid,
+      name: "Administradora da Matriz",
+      email: "admin@example.test",
+      role: "ADMIN",
+      status: "ACTIVE",
+      teamIds: [],
+    }),
+    db.collection("userProfiles").doc(employeeUid).set({ companyId: fixture.sourceCompanyId }),
+    sourceCompany.collection("members").doc(employeeUid).set({
+      uid: employeeUid,
+      name: "Colaborador",
+      email: "employee@example.test",
+      role: "EMPLOYEE",
+      status: "ACTIVE",
+      teamIds: ["source-team"],
+    }),
+    db.collection("userProfiles").doc(inactiveAdminUid).set({ companyId: fixture.sourceCompanyId }),
+    sourceCompany.collection("members").doc(inactiveAdminUid).set({
+      uid: inactiveAdminUid,
+      email: "inactive-admin@example.test",
+      role: "ADMIN",
+      status: "INACTIVE",
+    }),
+    externalCompany.set({ name: "Outra empresa" }),
+    db.collection("userProfiles").doc(externalAdminUid).set({ companyId: externalCompany.id }),
+    externalCompany.collection("members").doc(externalAdminUid).set({
+      uid: externalAdminUid,
+      email: "external-admin@example.test",
+      role: "ADMIN",
+      status: "ACTIVE",
+    }),
+  ]);
+
+  const dashboardAccess = await directorAccessApi.readOrganizationAdminAccess(adminUid, "ADMIN@example.test");
+  assert.equal(dashboardAccess.accessType, "ORGANIZATION_ADMIN");
+  assert.equal(dashboardAccess.stores.find((store) => store.storeId === "matriz").companyId, fixture.sourceCompanyId);
+  assert.equal(dashboardAccess.stores.find((store) => store.storeId === "loja-2").companyId, fixture.targetCompanyId);
+  assert.equal(await directorAccessApi.readOrganizationAdminAccess(inactiveAdminUid, "inactive-admin@example.test"), null);
+  assert.equal(await directorAccessApi.readOrganizationAdminAccess(externalAdminUid, "external-admin@example.test"), null);
+  await assert.rejects(
+    organizationManagementApi.readOrganizationManagement(externalAdminUid, "external-admin@example.test"),
+    (error) => error instanceof invitationsApi.InvitationApiError && error.status === 403,
+  );
+  const management = await organizationManagementApi.readOrganizationManagement(adminUid, "admin@example.test");
+  assert.ok(management.consolidated.operationalStores >= 2);
+
+  const invited = await invitationsApi.createStoreAdminInvitation(
+    adminUid,
+    "admin@example.test",
+    { storeId: "loja-2", email: "new-admin@example.test" },
+    "https://hbavalia.vercel.app",
+  );
+  assert.equal((await db.collection("invitations").doc(invited.invitation.id).get()).get("companyId"), fixture.targetCompanyId);
+  assert.equal((await invitationsApi.listInvitations(
+    adminUid,
+    "admin@example.test",
+    fixture.targetCompanyId,
+    "loja-2",
+  )).length, 1);
+  const resent = await invitationsApi.resendInvitation(
+    adminUid,
+    "admin@example.test",
+    { invitationId: invited.invitation.id },
+    "https://hbavalia.vercel.app",
+  );
+  assert.notEqual(tokenFrom(invited), tokenFrom(resent));
+  await invitationsApi.cancelInvitation(adminUid, "admin@example.test", { invitationId: invited.invitation.id });
+  assert.equal((await db.collection("invitations").doc(invited.invitation.id).get()).get("status"), "CANCELED");
+
+  const transfer = await organizationManagementApi.transferOrganizationMember(adminUid, "admin@example.test", {
+    memberUid: employeeUid,
+    sourceStoreId: "matriz",
+    targetStoreId: "loja-2",
+    targetTeamIds: ["target-team"],
+  });
+  assert.equal(transfer.memberUid, employeeUid);
+  assert.equal((await db.collection("userProfiles").doc(employeeUid).get()).get("companyId"), fixture.targetCompanyId);
+  assert.equal((await targetCompany.collection("members").doc(employeeUid).get()).get("status"), "ACTIVE");
 });
 
 test("active store admins can evaluate active leaders and employees across confirmed stores", async () => {

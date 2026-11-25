@@ -135,7 +135,19 @@ function promotionResultPreview(
   );
 }
 
-export function Workspace({ user, companyId, onSignOut }: { user: User; companyId: string; onSignOut: () => void }) {
+export function Workspace({
+  user,
+  companyId,
+  onSignOut,
+  canOpenOrganizationDashboard = false,
+  onOpenOrganizationDashboard,
+}: {
+  user: User;
+  companyId: string;
+  onSignOut: () => void;
+  canOpenOrganizationDashboard?: boolean;
+  onOpenOrganizationDashboard?: () => void;
+}) {
   const [data, setData] = useState<WorkspaceData | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -292,6 +304,16 @@ export function Workspace({ user, companyId, onSignOut }: { user: User; companyI
               return <button key={item.id} type="button" aria-current={section === item.id ? "page" : undefined} className="shell-nav-item" onClick={() => { setSection(item.id); setSelectedMemberId(""); setNotice(null); closeMenu(); }}><span className="shell-nav-icon" aria-hidden="true">{sectionIcons[item.id]}</span><span className="shell-nav-text">{item.label}</span>{pendingCount > 0 && <span className="shell-nav-badge" aria-label={`${pendingCount} pendente${pendingCount === 1 ? "" : "s"}`}>{pendingCount}</span>}</button>;
             })}
           </div>)}
+          {role === "ADMIN" && canOpenOrganizationDashboard && onOpenOrganizationDashboard
+            && <div className="shell-nav-group">
+              <button type="button" className="shell-nav-item" onClick={() => {
+                closeMenu();
+                onOpenOrganizationDashboard();
+              }}>
+                <span className="shell-nav-icon" aria-hidden="true"><ChartBar size={18} weight="regular"/></span>
+                <span className="shell-nav-text">Dashboard do Diretor</span>
+              </button>
+            </div>}
         </nav>
         <div className="shell-account">
           <div className="shell-account-info">

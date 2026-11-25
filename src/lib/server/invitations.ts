@@ -3,7 +3,11 @@ import "server-only";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { profileMatchesCompany } from "./company-access-core.js";
-import { hasActiveDirectorGrant } from "./director-access-core.js";
+import {
+  hasActiveDirectorGrant,
+  hasActiveOrganizationAdmin,
+  hasActiveOrganizationAdminTransaction,
+} from "./director-access-core.js";
 import { getAdminAuth, getAdminFirestore } from "./firebase-admin-app.js";
 import { InvitationApiError } from "./invitation-errors.js";
 export { InvitationApiError } from "./invitation-errors.js";
@@ -156,24 +160,21 @@ function requireAdminSnapshot(
   }
 }
 
-function requireDirectorSnapshots(
+function requireOrganizationStoreSnapshots(
   organizationSnapshot: FirebaseFirestore.DocumentSnapshot,
-  directorSnapshot: FirebaseFirestore.DocumentSnapshot,
   storeSnapshot: FirebaseFirestore.DocumentSnapshot,
   companySnapshot: FirebaseFirestore.DocumentSnapshot,
-  uid: string,
-  emailValue: unknown,
   organizationId: string,
   storeId: string,
   companyId: string,
 ) {
-  if (!hasActiveDirectorGrant(organizationSnapshot.data(), directorSnapshot.data(), uid, emailValue)
+  if (!organizationSnapshot.exists || organizationSnapshot.get("status") !== "ACTIVE"
     || !storeSnapshot.exists || storeSnapshot.get("organizationId") !== organizationId
     || storeSnapshot.get("storeId") !== storeId || storeSnapshot.get("companyId") !== companyId
     || storeSnapshot.get("status") !== "ACTIVE" || storeSnapshot.get("companyMappingStatus") !== "CONFIRMED"
     || !companySnapshot.exists || companySnapshot.get("organizationId") !== organizationId
     || companySnapshot.get("storeId") !== storeId) {
-    throw new InvitationApiError("Somente o Diretor pode administrar convites de administrador de uma loja confirmada.", 403);
+    throw new InvitationApiError("A loja não possui vínculo organizacional ativo e confirmado.", 403);
   }
 }
 
@@ -253,17 +254,19 @@ async function createInvitationLink(
         transaction.get(organizationRef.collection("directors").doc(uid)),
         transaction.get(organizationRef.collection("stores").doc(director.storeId)),
       ]);
-      requireDirectorSnapshots(
+      requireOrganizationStoreSnapshots(
         organizationSnapshot,
-        directorSnapshot,
         storeSnapshot,
         companySnapshot,
-        uid,
-        director.email,
         director.organizationId,
         director.storeId,
         companyId,
       );
+      if (!hasActiveDirectorGrant(organizationSnapshot.data(), directorSnapshot.data(), uid, director.email)) {
+        if (!await hasActiveOrganizationAdminTransaction(transaction, db, uid, director.email, director.organizationId)) {
+          throw new InvitationApiError("Somente o Diretor ou administradores ativos das lojas podem criar convites de administrador.", 403);
+        }
+      }
     } else {
       requireAdminSnapshot(adminSnapshot, profileSnapshot, uid, companyId);
     }
@@ -376,17 +379,19 @@ async function requireInvitationManager(
       transaction.get(organizationRef.collection("stores").doc(storeId)),
       transaction.get(db.collection("companies").doc(companyId)),
     ]);
-    requireDirectorSnapshots(
+    requireOrganizationStoreSnapshots(
       organizationSnapshot,
-      directorSnapshot,
       storeSnapshot,
       companySnapshot,
-      uid,
-      email,
       organizationId,
       storeId,
       companyId,
     );
+    if (!hasActiveDirectorGrant(organizationSnapshot.data(), directorSnapshot.data(), uid, email)) {
+      if (!await hasActiveOrganizationAdminTransaction(transaction, db, uid, email, organizationId)) {
+        throw new InvitationApiError("Somente o Diretor ou administradores ativos das lojas podem gerenciar convites.", 403);
+      }
+    }
     return;
   }
   const [adminSnapshot, profileSnapshot] = await Promise.all([
@@ -439,17 +444,18 @@ export async function listInvitations(uid: string, emailValue: unknown, companyI
       organizationRef.collection("stores").doc(storeId).get(),
       db.collection("companies").doc(companyId).get(),
     ]);
-    requireDirectorSnapshots(
+    requireOrganizationStoreSnapshots(
       organizationSnapshot,
-      directorSnapshot,
       storeSnapshot,
       companySnapshot,
-      uid,
-      emailValue,
       organizationId,
       storeId,
       companyId,
     );
+    if (!hasActiveDirectorGrant(organizationSnapshot.data(), directorSnapshot.data(), uid, emailValue)
+      && !await hasActiveOrganizationAdmin(db, uid, emailValue, organizationId)) {
+      throw new InvitationApiError("Somente administradores ativos das lojas podem gerenciar convites da organização.", 403);
+    }
   } else {
     await assertAdmin(db, uid, companyId);
   }

@@ -4,3 +4,18 @@ export function hasActiveDirectorGrant(
   uid: string,
   email: unknown,
 ): boolean;
+
+export function hasActiveOrganizationAdmin(
+  db: FirebaseFirestore.Firestore,
+  uid: string,
+  email: unknown,
+  organizationId: string,
+): Promise<boolean>;
+
+export function hasActiveOrganizationAdminTransaction(
+  transaction: FirebaseFirestore.Transaction,
+  db: FirebaseFirestore.Firestore,
+  uid: string,
+  email: unknown,
+  organizationId: string,
+): Promise<boolean>;

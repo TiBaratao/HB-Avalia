@@ -1,5 +1,6 @@
 import "server-only";
 
+import { profileMatchesCompany } from "./company-access-core.js";
 import { getAdminFirestore } from "./firebase-admin-app.js";
 import { hasActiveDirectorGrant } from "./director-access-core.js";
 
@@ -16,11 +17,19 @@ export interface DirectorStoreAccess {
   operationalAccessReady: boolean;
 }
 
-export interface DirectorAccess {
-  accessType: "DIRECTOR";
+export interface OrganizationDashboardStoreAccess {
   organizationId: string;
-  organizationName: string;
   stores: DirectorStoreAccess[];
+}
+
+export interface DirectorAccess extends OrganizationDashboardStoreAccess {
+  accessType: "DIRECTOR";
+  organizationName: string;
+}
+
+export interface OrganizationAdminDashboardAccess extends OrganizationDashboardStoreAccess {
+  accessType: "ORGANIZATION_ADMIN";
+  organizationName: string;
 }
 
 export class DirectorAccessError extends Error {
@@ -37,29 +46,11 @@ function normalizeEmail(value: unknown): string {
   return value.trim().toLowerCase();
 }
 
-export async function readDirectorAccess(uid: string, emailValue: unknown): Promise<DirectorAccess | null> {
-  if (!uid) throw new DirectorAccessError("A conta autenticada não é válida.");
-
-  const db = getAdminFirestore();
-  const organizationRef = db.collection("organizations").doc(ORGANIZATION_ID);
-  const directorRef = organizationRef.collection("directors").doc(uid);
-  const [organizationSnapshot, directorSnapshot] = await Promise.all([
-    organizationRef.get(),
-    directorRef.get(),
-  ]);
-  if (!directorSnapshot.exists) return null;
-
-  const email = normalizeEmail(emailValue);
-  if (!hasActiveDirectorGrant(organizationSnapshot.data(), directorSnapshot.data(), uid, email)) {
-    throw new DirectorAccessError("Seu acesso de Diretor não está ativo para esta conta.");
-  }
-
-  const storesSnapshot = await organizationRef.collection("stores").get();
-  const organizationName = organizationSnapshot.get("name");
-  if (typeof organizationName !== "string" || !organizationName.trim()) {
-    throw new Error("O cadastro da organização não contém um nome válido.");
-  }
-
+async function readOrganizationStores(
+  db: FirebaseFirestore.Firestore,
+  organizationSnapshot: FirebaseFirestore.DocumentSnapshot,
+) {
+  const storesSnapshot = await organizationSnapshot.ref.collection("stores").get();
   const stores = await Promise.all(storesSnapshot.docs.map(async (storeSnapshot) => {
     const store = storeSnapshot.data();
     const storeId = storeSnapshot.id;
@@ -94,12 +85,89 @@ export async function readDirectorAccess(uid: string, emailValue: unknown): Prom
         && companySnapshot.exists,
     } satisfies DirectorStoreAccess;
   }));
-
   stores.sort((first, second) => first.name.localeCompare(second.name, "pt-BR"));
+  return stores;
+}
+
+export async function readDirectorAccess(uid: string, emailValue: unknown): Promise<DirectorAccess | null> {
+  if (!uid) throw new DirectorAccessError("A conta autenticada não é válida.");
+
+  const db = getAdminFirestore();
+  const organizationRef = db.collection("organizations").doc(ORGANIZATION_ID);
+  const directorRef = organizationRef.collection("directors").doc(uid);
+  const [organizationSnapshot, directorSnapshot] = await Promise.all([
+    organizationRef.get(),
+    directorRef.get(),
+  ]);
+  if (!directorSnapshot.exists) return null;
+
+  const email = normalizeEmail(emailValue);
+  if (!hasActiveDirectorGrant(organizationSnapshot.data(), directorSnapshot.data(), uid, email)) {
+    throw new DirectorAccessError("Seu acesso de Diretor não está ativo para esta conta.");
+  }
+
+  const stores = await readOrganizationStores(db, organizationSnapshot);
+  const organizationName = organizationSnapshot.get("name");
+  if (typeof organizationName !== "string" || !organizationName.trim()) {
+    throw new Error("O cadastro da organização não contém um nome válido.");
+  }
+
   return {
     accessType: "DIRECTOR",
     organizationId: ORGANIZATION_ID,
     organizationName,
     stores,
+  };
+}
+
+export async function readOrganizationAdminAccess(
+  uid: string,
+  emailValue: unknown,
+): Promise<OrganizationAdminDashboardAccess | null> {
+  if (!uid) return null;
+  const email = normalizeEmail(emailValue);
+  const db = getAdminFirestore();
+  const profileSnapshot = await db.collection("userProfiles").doc(uid).get();
+  const companyId = profileSnapshot.get("companyId");
+  if (typeof companyId !== "string" || !companyId) return null;
+
+  const companyRef = db.collection("companies").doc(companyId);
+  const [companySnapshot, memberSnapshot] = await Promise.all([
+    companyRef.get(),
+    companyRef.collection("members").doc(uid).get(),
+  ]);
+  const member = memberSnapshot.data();
+  const storeId = companySnapshot.get("storeId");
+  if (!companySnapshot.exists || !profileMatchesCompany(profileSnapshot, companyId)
+    || !memberSnapshot.exists || member?.uid !== uid
+    || member.status !== "ACTIVE" || member.role !== "ADMIN"
+    || normalizeEmail(member.email) !== email
+    || companySnapshot.get("organizationId") !== ORGANIZATION_ID
+    || typeof storeId !== "string" || !STORE_ID_PATTERN.test(storeId)) {
+    return null;
+  }
+
+  const [organizationSnapshot, sourceStoreSnapshot] = await Promise.all([
+    db.collection("organizations").doc(ORGANIZATION_ID).get(),
+    db.collection("organizations").doc(ORGANIZATION_ID)
+      .collection("stores").doc(storeId).get(),
+  ]);
+  if (!organizationSnapshot.exists || organizationSnapshot.get("status") !== "ACTIVE"
+    || !sourceStoreSnapshot.exists || sourceStoreSnapshot.get("organizationId") !== ORGANIZATION_ID
+    || sourceStoreSnapshot.get("storeId") !== storeId
+    || sourceStoreSnapshot.get("companyId") !== companyId
+    || sourceStoreSnapshot.get("status") !== "ACTIVE"
+    || sourceStoreSnapshot.get("companyMappingStatus") !== "CONFIRMED") {
+    return null;
+  }
+  const organizationName = organizationSnapshot.get("name");
+  if (typeof organizationName !== "string" || !organizationName.trim()) {
+    throw new Error("O cadastro da organização não contém um nome válido.");
+  }
+  return {
+    accessType: "ORGANIZATION_ADMIN",
+    organizationId: ORGANIZATION_ID,
+    organizationName,
+    stores: await readOrganizationStores(db, organizationSnapshot),
   };
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { ArrowsClockwise, Buildings, ChartBar, CheckCircle, House, List, LockKey, SignOut, UsersThree } from "@phosphor-icons/react";
+import { ArrowLeft, ArrowsClockwise, Buildings, ChartBar, CheckCircle, House, List, LockKey, SignOut, UsersThree } from "@phosphor-icons/react";
 import dynamic from "next/dynamic";
 import { CompanyLogo } from "./CompanyLogo";
 import type { DirectorChartEvent } from "./DirectorBIChart";
@@ -14,9 +14,9 @@ import {
   fetchOrganizationManagement,
   resendInvitation,
   transferOrganizationMember,
-  type DirectorAccess,
   type DirectorStoreAccess,
   type InvitationSummary,
+  type OrganizationDashboardAccess,
   type OrganizationManagement,
 } from "../lib/invitations-client";
 
@@ -124,10 +124,12 @@ export function DirectorStoreSelector({
   access,
   accountEmail,
   onSignOut,
+  onBack,
 }: {
-  access: DirectorAccess;
+  access: OrganizationDashboardAccess;
   accountEmail: string;
   onSignOut: () => void;
+  onBack?: () => void;
 }) {
   const [selectedStoreId, setSelectedStoreId] = useState("");
   const [management, setManagement] = useState<OrganizationManagement | null>(null);
@@ -216,6 +218,7 @@ export function DirectorStoreSelector({
   useEffect(() => { void refreshManagement(); }, [refreshManagement]);
 
   const selectedStore = access.stores.find((store) => store.storeId === selectedStoreId);
+  const isOrganizationAdmin = access.accessType === "ORGANIZATION_ADMIN";
   const operationalStores = useMemo(() =>
     management?.stores.filter((store) => store.status === "ACTIVE" && store.operationalAccessReady) ?? [],
   [management]);
@@ -950,7 +953,7 @@ export function DirectorStoreSelector({
       <aside className={`shell-sidebar${menuOpen ? " is-open" : ""}`} id="director-sidebar" ref={drawerRef} aria-label="Menu">
         <div className="shell-company">
           <CompanyLogo className="company-logo-sidebar" />
-          <span><b>{access.organizationName}</b><small>Perfil DIRETOR</small></span>
+          <span><b>{access.organizationName}</b><small>{isOrganizationAdmin ? "Painel organizacional · Administrador" : "Perfil DIRETOR"}</small></span>
         </div>
         <nav className="shell-nav" aria-label="Navegação principal">
           <div className="shell-nav-group">
@@ -976,9 +979,13 @@ export function DirectorStoreSelector({
           </div>
           <div className="shell-account-actions">
             <ThemeToggle />
-            <button type="button" className="button button-outline button-small" onClick={onSignOut}>
-              <SignOut size={15} aria-hidden="true" /><span>Sair</span>
-            </button>
+            {onBack
+              ? <button type="button" className="button button-outline button-small" onClick={onBack}>
+                <ArrowLeft size={15} aria-hidden="true" /><span>Voltar ao painel</span>
+              </button>
+              : <button type="button" className="button button-outline button-small" onClick={onSignOut}>
+                <SignOut size={15} aria-hidden="true" /><span>Sair</span>
+              </button>}
           </div>
         </div>
       </aside>
@@ -996,7 +1003,9 @@ export function DirectorStoreSelector({
           <section className="live-page-heading">
             <span className="eyebrow">ADMINISTRAÇÃO ORGANIZACIONAL</span>
             <h1>{access.organizationName}</h1>
-            <p>Painel geral das unidades, administração de convites e transferências de usuários.</p>
+            <p>{isOrganizationAdmin
+              ? "Painel consolidado das lojas e gestão organizacional."
+              : "Painel geral das unidades, administração de convites e transferências de usuários."}</p>
           </section>
 
           <section id="director-overview" className="live-panel director-management-panel" aria-label={activeLabel}>
