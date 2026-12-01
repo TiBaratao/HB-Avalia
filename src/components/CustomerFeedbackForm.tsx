@@ -14,9 +14,6 @@ export function CustomerFeedbackForm({ token }: { token: string }) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [overallRating, setOverallRating] = useState(0);
-  const [evaluateCashier, setEvaluateCashier] = useState(false);
-  const [cashierId, setCashierId] = useState("");
-  const [cashierRating, setCashierRating] = useState(0);
   const [comment, setComment] = useState("");
   const [website, setWebsite] = useState("");
   const [busy, setBusy] = useState(false);
@@ -29,7 +26,6 @@ export function CustomerFeedbackForm({ token }: { token: string }) {
       .then((result) => {
         if (!active) return;
         setForm(result);
-        if (result.location.kind === "CASHIER") setCashierId(result.location.id);
         setLoadError("");
       })
       .catch((loadFailure: unknown) => {
@@ -43,13 +39,7 @@ export function CustomerFeedbackForm({ token }: { token: string }) {
     event.preventDefault();
     setError("");
     if (!overallRating) {
-      setError("Selecione uma nota para sua experiência no supermercado.");
-      return;
-    }
-    if (evaluateCashier && (!cashierId || !cashierRating)) {
-      setError(form?.location.kind === "MARKET" || form?.location.kind === "GENERAL"
-        ? "Selecione o caixa e dê uma nota para o atendimento."
-        : "Dê uma nota para o atendimento do caixa.");
+      setError("Selecione uma nota para sua experiência no Açougue.");
       return;
     }
 
@@ -58,7 +48,6 @@ export function CustomerFeedbackForm({ token }: { token: string }) {
       await sendPublicCustomerFeedback({
         token,
         overallRating,
-        ...(evaluateCashier ? { cashierId, cashierRating } : {}),
         comment: comment.trim(),
         website,
       });
@@ -75,39 +64,18 @@ export function CustomerFeedbackForm({ token }: { token: string }) {
       <div className="customer-feedback-brand"><CompanyLogo className="auth-company-logo"/></div>
       {loading ? <div className="customer-feedback-state" role="status"><span className="customer-feedback-spinner"/><p>Carregando avaliação…</p></div>
         : loadError ? <div className="customer-feedback-state" role="alert"><h1>Este QR Code não está disponível</h1><p>{loadError}</p></div>
-          : submitted ? <div className="customer-feedback-state customer-feedback-thanks" role="status"><span aria-hidden="true">✓</span><h1>Obrigado pela sua avaliação!</h1><p>Sua opinião nos ajuda a melhorar a experiência no {form?.companyName}.</p></div>
+          : submitted ? <div className="customer-feedback-state customer-feedback-thanks" role="status"><span aria-hidden="true">✓</span><h1>Obrigado pela sua avaliação!</h1><p>Sua opinião nos ajuda a melhorar o Açougue do {form?.companyName}.</p></div>
             : form && <>
               <span className="customer-feedback-eyebrow">SUA OPINIÃO IMPORTA</span>
-              <h1>Avalie sua experiência</h1>
+              <h1>Avalie o Açougue</h1>
               <p className="customer-feedback-intro">{form.companyName}{form.location.marketName
                 ? ` · ${form.location.marketName}`
                 : form.location.kind === "CASHIER" ? ` · ${form.location.name}` : ""}</p>
               <form className="customer-feedback-form" onSubmit={(event) => void handleSubmit(event)} noValidate>
                 <fieldset className="customer-feedback-question">
-                  <legend>Como foi sua experiência no supermercado?</legend>
-                  <RatingInput label="Avaliação do supermercado" value={overallRating} onChange={setOverallRating}/>
+                  <legend>Como foi sua experiência no Açougue?</legend>
+                  <RatingInput label="Avaliação do Açougue" value={overallRating} onChange={setOverallRating}/>
                 </fieldset>
-
-                <section className="customer-feedback-cashier-question">
-                  {form.location.kind === "CASHIER" || form.cashiers.length > 0
-                    ? <label className="customer-feedback-checkbox">
-                      <input type="checkbox" checked={evaluateCashier} onChange={(event) => { setEvaluateCashier(event.target.checked); if (!event.target.checked) setCashierRating(0); }}/>
-                      <span>{form.location.kind === "CASHIER" ? `Também quero avaliar o atendimento de ${form.location.name}` : "Também quero avaliar o atendimento do caixa"}</span>
-                    </label>
-                    : <p className="customer-feedback-no-cashiers">O atendimento do caixa poderá ser avaliado quando houver caixas cadastrados.</p>}
-                  {evaluateCashier && <div className="customer-feedback-cashier-fields">
-                    {(form.location.kind === "MARKET" || form.location.kind === "GENERAL") && <label>Qual caixa atendeu você?
-                      <select value={cashierId} onChange={(event) => setCashierId(event.target.value)} required>
-                        <option value="">Selecione o caixa</option>
-                        {form.cashiers.map((cashier) => <option key={cashier.id} value={cashier.id}>{cashier.name}</option>)}
-                      </select>
-                    </label>}
-                    <fieldset className="customer-feedback-question">
-                      <legend>Como foi o atendimento?</legend>
-                      <RatingInput label="Avaliação do atendimento do caixa" value={cashierRating} onChange={setCashierRating}/>
-                    </fieldset>
-                  </div>}
-                </section>
 
                 <label className="customer-feedback-comment-label">Comentário <span>opcional</span>
                   <textarea value={comment} onChange={(event) => setComment(event.target.value)} maxLength={1000} rows={4} placeholder="Conte o que podemos melhorar…"/>

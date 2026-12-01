@@ -75,22 +75,23 @@ export function CustomerFeedbackAdminPage({ companyId }: { companyId: string }) 
   return <>
     <header className="live-page-heading">
       <h1>Avaliação de Clientes</h1>
-      <p>Receba opiniões por QR Code. Essas respostas ficam separadas das avaliações internas e não alteram indicadores de colaboradores.</p>
+      <p>Receba opiniões sobre o Açougue por loja. Essas respostas ficam separadas das avaliações internas e não alteram indicadores de colaboradores.</p>
     </header>
     {error && <div className="live-notice error" role="alert">{error}</div>}
     {notice && <div className="live-notice success" role="status">{notice}</div>}
     {loading && !dashboard ? <section className="live-panel"><p>Carregando avaliações de clientes…</p></section> : dashboard ? <>
-      <dl className="overview-summary overview-summary-3 customer-feedback-summary" aria-label="Avaliações por mercado">
+      <dl className="overview-summary overview-summary-3 customer-feedback-summary" aria-label="Avaliações do Açougue por loja">
         {markets.map((market) => <div key={market.id}>
           <dt>{market.name}</dt>
-          <dd>{market.responseCount}<small>{market.averageRating === null
-            ? ` avaliações · média após ${dashboard.privacyThreshold}`
-            : ` avaliações · média ${market.averageRating.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 2 })}/5`}</small></dd>
+          <dd>{market.responseCount}<small>avaliações</small></dd>
+          <dd className="customer-feedback-average">Média{market.averageRating === null
+            ? <small>disponível após {dashboard.privacyThreshold} respostas</small>
+            : <b>{market.averageRating.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 2 })}/5</b>}</dd>
         </div>)}
       </dl>
 
       <section className="live-panel customer-feedback-panel">
-        <div className="live-panel-heading"><div><h2>QR Codes por mercado</h2><p>Cada loja tem seu próprio QR Code, avaliações, comentários e média.</p></div></div>
+        <div className="live-panel-heading"><div><h2>QR Codes por loja</h2><p>Cada QR Code mantém a loja de origem e direciona a avaliação para o Açougue.</p></div></div>
         <div className="customer-feedback-market-grid">
           {markets.map((market) => <article className="customer-feedback-market" key={market.id}>
             <div className="live-panel-heading">
@@ -132,8 +133,8 @@ export function CustomerFeedbackAdminPage({ companyId }: { companyId: string }) 
 
       <section className="live-panel customer-feedback-panel">
         <div className="live-panel-heading">
-          <div><h2>Comentários recentes por mercado</h2><p>Exibindo até {dashboard.maxRecentResponses} avaliações recentes da loja selecionada.</p></div>
-          <label>Mercado<select value={selectedMarket?.marketId ?? ""} onChange={(event) => setSelectedMarketId(event.target.value)}>{markets.map((market) => <option key={market.id} value={market.marketId ?? ""}>{market.name}</option>)}</select></label>
+          <div><h2>Comentários recentes do Açougue</h2><p>Exibindo até {dashboard.maxRecentResponses} avaliações recentes da loja selecionada.</p></div>
+          <label>Loja<select value={selectedMarket?.marketId ?? ""} onChange={(event) => setSelectedMarketId(event.target.value)}>{markets.map((market) => <option key={market.id} value={market.marketId ?? ""}>{market.name}</option>)}</select></label>
         </div>
         {selectedMarketResponses.length ? <div className="customer-feedback-comments">
           {selectedMarketResponses.map((response) => <article className="customer-feedback-comment" key={response.id}>
@@ -142,12 +143,12 @@ export function CustomerFeedbackAdminPage({ companyId }: { companyId: string }) 
               <time dateTime={response.submittedAt ?? undefined}>{response.submittedAt ? new Date(response.submittedAt).toLocaleString("pt-BR") : "Data indisponível"}</time>
             </div>
             <div className="customer-feedback-comment-ratings">
-              <span>Supermercado <RatingDisplay rating={response.overallRating}/></span>
+              <span>Açougue <RatingDisplay rating={response.overallRating}/></span>
               {response.cashierRating !== null && <span>Caixa <RatingDisplay rating={response.cashierRating}/></span>}
             </div>
             <p>{response.comment || "Nenhum comentário enviado."}</p>
           </article>)}
-        </div> : <p className="empty-inline">Ainda não há avaliações para {selectedMarket?.name ?? "este mercado"}.</p>}
+        </div> : <p className="empty-inline">Ainda não há avaliações do Açougue para {selectedMarket?.name ?? "esta loja"}.</p>}
       </section>
     </> : <section className="live-panel"><p>Os dados das avaliações de clientes não estão disponíveis.</p><button className="button button-outline" onClick={() => void refresh()}>Tentar novamente</button></section>}
   </>;

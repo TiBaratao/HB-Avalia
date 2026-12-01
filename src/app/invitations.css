@@ -16,13 +16,27 @@
   gap: 12px;
   margin: 0;
   padding: 14px;
-  border: 1px solid var(--border, #dce3ec);
+  border: 1px solid var(--line);
   border-radius: 12px;
+  background: var(--surface);
 }
 
 .invitation-teams legend {
   padding: 0 6px;
+  color: var(--text-primary);
   font-weight: 700;
+}
+
+.invitation-teams legend span,
+.invitation-teams-help {
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.invitation-teams-help {
+  margin: 0;
 }
 
 .invitation-team-group {
@@ -122,6 +136,42 @@
 
 .director-content {
   max-width: 1440px;
+}
+
+/* Mantém o painel organizacional no fluxo do Workspace ADMIN, sem um segundo casco. */
+.director-embedded.shell {
+  display: block;
+  min-height: 0;
+  background: transparent;
+}
+
+.director-embedded > .shell-sidebar,
+.director-embedded > .shell-overlay,
+.director-embedded .shell-topbar {
+  display: none;
+}
+
+.director-embedded > .shell-main {
+  min-height: 0;
+  margin: 0;
+}
+
+.director-embedded .shell-main > .director-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--space-4);
+  width: 100%;
+  max-width: none;
+  padding: 0;
+}
+
+.director-embedded .director-content > * {
+  margin: 0;
+}
+
+.director-embedded .director-embedded-refresh {
+  margin-top: 8px;
 }
 
 .director-content > section[id] {

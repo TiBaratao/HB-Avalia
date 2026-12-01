@@ -17,6 +17,7 @@ const CUSTOMER_FEEDBACK_MARKETS = Object.freeze([
   { id: "loja-2", name: "Loja 2" },
   { id: "summit", name: "Summit" },
 ]);
+const CUSTOMER_FEEDBACK_AREA = "BUTCHER";
 
 class CustomerFeedbackError extends SecureActionError {
   constructor(code, message) {
@@ -172,6 +173,8 @@ async function ensureMarketLocations(db, companyId, markets) {
         publicToken: generatedToken,
         responseCount: 0,
         overallRatingTotal: 0,
+        butcherResponseCount: 0,
+        butcherRatingTotal: 0,
         createdAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
       });
@@ -237,7 +240,7 @@ async function getPublicCustomerFeedbackForm(db, rawToken) {
 
 async function submitCustomerFeedback(db, input, clientAddress) {
   const token = safeQrToken(input.token);
-  const overallRating = requireRating(input.overallRating, "A avaliação do supermercado");
+  const overallRating = requireRating(input.overallRating, "A avaliação do Açougue");
   const comment = typeof input.comment === "string" ? input.comment.trim() : "";
   if (comment.length > 1000) throw new CustomerFeedbackError("invalid-argument", "O comentário pode ter até 1.000 caracteres.");
 
@@ -344,7 +347,6 @@ async function submitCustomerFeedback(db, input, clientAddress) {
     }
 
     const responseRef = companyRef.collection("customerFeedbackResponses").doc(responseId);
-    const summaryRef = companyRef.collection("customerFeedbackSummaries").doc("overall");
     if (!securitySnapshot.exists) transaction.create(securityRef, { secret });
     transaction.set(rateLimitRef, {
       clients: {
@@ -363,11 +365,13 @@ async function submitCustomerFeedback(db, input, clientAddress) {
       cashierId: cashierId || null,
       cashierName: cashierSnapshot?.get("name") ?? null,
       overallRating,
+      feedbackArea: CUSTOMER_FEEDBACK_AREA,
       cashierRating,
       comment,
       submittedAt: FieldValue.serverTimestamp(),
     });
-    transaction.set(summaryRef, {
+    const butcherSummaryRef = companyRef.collection("customerFeedbackSummaries").doc("butcher");
+    transaction.set(butcherSummaryRef, {
       responseCount: FieldValue.increment(1),
       overallRatingTotal: FieldValue.increment(overallRating),
       updatedAt: FieldValue.serverTimestamp(),
@@ -375,6 +379,8 @@ async function submitCustomerFeedback(db, input, clientAddress) {
     const sourceUpdate = {
       responseCount: FieldValue.increment(1),
       overallRatingTotal: FieldValue.increment(overallRating),
+      butcherResponseCount: FieldValue.increment(1),
+      butcherRatingTotal: FieldValue.increment(overallRating),
       updatedAt: FieldValue.serverTimestamp(),
     };
     if (cashierRef && cashierRating !== null && cashierRef.path === sourceLocationRef.path) {
@@ -394,6 +400,8 @@ async function submitCustomerFeedback(db, input, clientAddress) {
       transaction.update(marketRef, {
         responseCount: FieldValue.increment(1),
         overallRatingTotal: FieldValue.increment(overallRating),
+        butcherResponseCount: FieldValue.increment(1),
+        butcherRatingTotal: FieldValue.increment(overallRating),
         updatedAt: FieldValue.serverTimestamp(),
       });
     }
@@ -418,7 +426,7 @@ async function manageCustomerFeedback(db, uid, data) {
     await ensureMarketLocations(db, companyId, marketScope.markets);
     const [locationSnapshot, summarySnapshot] = await Promise.all([
       locations.get(),
-      companyRef.collection("customerFeedbackSummaries").doc("overall").get(),
+      companyRef.collection("customerFeedbackSummaries").doc("butcher").get(),
     ]);
     const activeMarketLocations = locationSnapshot.docs.filter((snapshot) =>
       isAllowedLocation(snapshot.data(), marketScope));
@@ -426,7 +434,7 @@ async function manageCustomerFeedback(db, uid, data) {
     const locationList = activeMarketLocations.map((snapshot) => {
       const location = snapshot.data();
       const cashierRatingCount = Number(location.cashierRatingCount ?? 0);
-      const responseCount = Number(location.responseCount ?? 0);
+      const responseCount = Number(location.butcherResponseCount ?? 0);
       return {
         id: snapshot.id,
         kind: location.kind,
@@ -436,7 +444,7 @@ async function manageCustomerFeedback(db, uid, data) {
         publicToken: location.publicToken,
         responseCount,
         averageRating: location.kind === "MARKET" && responseCount >= MIN_RESPONSES_FOR_RESULTS
-          ? Number(location.overallRatingTotal ?? 0) / responseCount
+          ? Number(location.butcherRatingTotal ?? 0) / responseCount
           : null,
         cashierRatingCount,
         cashierAverage: cashierRatingCount >= MIN_RESPONSES_FOR_RESULTS
@@ -449,14 +457,20 @@ async function manageCustomerFeedback(db, uid, data) {
         snapshot.get("kind") === "MARKET" && snapshot.get("marketId") === marketScope.storeId)
       : null;
     const summary = scopedMarket && !marketScope.allowUnassignedLocations
-      ? scopedMarket.data()
+      ? {
+        responseCount: Number(scopedMarket.get("butcherResponseCount") ?? 0),
+        overallRatingTotal: Number(scopedMarket.get("butcherRatingTotal") ?? 0),
+      }
       : summarySnapshot.exists ? summarySnapshot.data() : { responseCount: 0, overallRatingTotal: 0 };
     const responseCount = Number(summary.responseCount ?? 0);
     const responseCollection = companyRef.collection("customerFeedbackResponses");
     const recentResponseSnapshots = marketScope.allowUnassignedLocations
-      ? (await responseCollection.orderBy("submittedAt", "desc").limit(MAX_RECENT_RESPONSES).get()).docs
+      ? (await responseCollection.where("feedbackArea", "==", CUSTOMER_FEEDBACK_AREA)
+        .orderBy("submittedAt", "desc").limit(MAX_RECENT_RESPONSES).get()).docs
       : (await Promise.all(marketScope.markets.map(({ id }) =>
-        responseCollection.where("marketId", "==", id).orderBy("submittedAt", "desc").limit(MAX_RECENT_RESPONSES).get())))
+        responseCollection.where("marketId", "==", id)
+          .where("feedbackArea", "==", CUSTOMER_FEEDBACK_AREA)
+          .orderBy("submittedAt", "desc").limit(MAX_RECENT_RESPONSES).get())))
         .flatMap((snapshot) => snapshot.docs)
         .sort((first, second) =>
           (second.get("submittedAt")?.toMillis?.() ?? 0) - (first.get("submittedAt")?.toMillis?.() ?? 0));

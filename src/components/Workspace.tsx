@@ -15,6 +15,8 @@ import {
 } from "../../functions/promotion-scoring";
 import { getPromotionCareerProgress } from "../../functions/promotion-career-path";
 import { CompanyLogo } from "./CompanyLogo";
+import { DirectorStoreSelector } from "./DirectorStoreSelector";
+import { AnnualPdiClosurePanel } from "./AnnualPdiClosurePanel";
 import { AdministrativeReportsReadOnly, OrganizationReportsWorkspace } from "./AdministrativeReports";
 import { ThemeToggle } from "./ThemeProvider";
 import { CompanyInvitationsPanel } from "./CompanyInvitationsPanel";
@@ -28,7 +30,6 @@ import {
   Clock,
   Target,
   UserCircle,
-  XCircle,
   ArrowsClockwise,
   CaretDown,
   CalendarBlank,
@@ -61,6 +62,7 @@ import type {
   SurveyQuestion,
   SurveyResponseDocument,
 } from "../lib/firebase/models";
+import type { OrganizationAdminDashboardAccess } from "../lib/invitations-client";
 import {
   createChecklistAssignments,
   decidePromotionRequest,
@@ -107,7 +109,7 @@ import {
   type WorkspaceData,
 } from "../lib/firebase/data";
 
-type Section = "overview" | "team" | "evaluations" | "ranking" | "cycles" | "surveys" | "checklists" | "settings" | "development" | "promotions" | "customerFeedback" | "reports";
+type Section = "overview" | "team" | "evaluations" | "ranking" | "cycles" | "surveys" | "checklists" | "settings" | "development" | "promotions" | "customerFeedback" | "reports" | "directorDashboard";
 type Notice = { kind: "error" | "success"; text: string } | null;
 
 const roleNames: Record<FirebaseRole, string> = {
@@ -139,14 +141,12 @@ export function Workspace({
   user,
   companyId,
   onSignOut,
-  canOpenOrganizationDashboard = false,
-  onOpenOrganizationDashboard,
+  organizationDashboardAccess,
 }: {
   user: User;
   companyId: string;
   onSignOut: () => void;
-  canOpenOrganizationDashboard?: boolean;
-  onOpenOrganizationDashboard?: () => void;
+  organizationDashboardAccess?: OrganizationAdminDashboardAccess;
 }) {
   const [data, setData] = useState<WorkspaceData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -245,6 +245,7 @@ export function Workspace({
       { id: "overview", label: "Visão geral" }, { id: "team", label: "Pessoas e equipes" },
       { id: "evaluations", label: "Avaliações" }, { id: "ranking", label: "Ranking" },
       { id: "reports", label: "Relatos" },
+      ...(organizationDashboardAccess ? [{ id: "directorDashboard" as const, label: "Dashboard" }] : []),
       { id: "cycles", label: "Configuração" },
       { id: "surveys", label: "Pesquisas" }, { id: "checklists", label: "Checklists" }, { id: "customerFeedback", label: "Avaliação de Clientes" }, { id: "promotions", label: "Promoções" }, { id: "settings", label: "Empresa" },
     ]
@@ -252,12 +253,17 @@ export function Workspace({
       { id: "overview", label: "Início" }, { id: "team", label: "Minha equipe" },
       { id: "evaluations", label: role === "EMPLOYEE" ? "Avaliar liderança" : "Avaliações" },
       { id: "surveys", label: "Pesquisas" }, { id: "checklists", label: "Checklists" }, { id: "development", label: role === "LEADER" ? "PDI da equipe" : "Meu PDI" },
+      ...(role === "LEADER" ? [{ id: "promotions" as const, label: "Indicações de promoção" }] : []),
     ];
 
   const content = section === "overview"
     ? <Overview data={data} user={user} execute={execute} onNavigate={setSection} />
     : section === "team"
-      ? ((role === "ADMIN" || role === "LEADER") && selectedMemberId ? <DevelopmentProfilePage key={selectedMemberId} data={data} employee={data.members.find((person) => person.uid === selectedMemberId)} execute={execute} onBack={() => setSelectedMemberId("")} /> : <TeamPage data={data} user={user} execute={execute} onOpenProfile={(employeeId) => setSelectedMemberId(employeeId)} />)
+      ? (selectedMemberId && role === "ADMIN"
+        ? <DevelopmentProfilePage key={selectedMemberId} data={data} employee={data.members.find((person) => person.uid === selectedMemberId)} execute={execute} onBack={() => setSelectedMemberId("")} />
+        : selectedMemberId && role === "LEADER"
+          ? <LeaderMonthlyNotesPage data={data} employeeId={selectedMemberId} onBack={() => setSelectedMemberId("")} />
+          : <TeamPage data={data} user={user} execute={execute} onOpenProfile={(employeeId) => setSelectedMemberId(employeeId)} />)
       : section === "evaluations"
         ? <EvaluationsPage data={data} user={user} refresh={refresh} execute={execute} />
         : section === "ranking"
@@ -274,15 +280,21 @@ export function Workspace({
             ? <ChecklistsPage data={data} user={user} execute={execute} />
             : section === "development"
               ? role === "LEADER"
-                ? (selectedMemberId
-                  ? <DevelopmentProfilePage key={selectedMemberId} data={data} employee={data.members.find((person) => person.uid === selectedMemberId)} execute={execute} onBack={() => setSelectedMemberId("")} />
-                  : <LeaderDevelopmentPage data={data} onOpenProfile={(employeeId) => setSelectedMemberId(employeeId)} />)
+                ? <LeaderDevelopmentPage data={data} />
                 : role === "EMPLOYEE"
                   ? <MyDevelopmentPage data={data} user={user} />
                   : <PromotionRequestsPage data={data} execute={execute}/>
               : section === "promotions"
-                ? role === "ADMIN" ? <PromotionRequestsPage data={data} execute={execute}/> : <Overview data={data} user={user} execute={execute} onNavigate={setSection} />
-                : <CompanyPage data={data} execute={execute} />;
+                ? role === "ADMIN" ? <PromotionRequestsPage data={data} execute={execute}/>
+                  : role === "LEADER" ? (selectedMemberId
+                    ? <DevelopmentProfilePage key={selectedMemberId} data={data} employee={data.members.find((person) => person.uid === selectedMemberId)} execute={execute} onBack={() => setSelectedMemberId("")}/>
+                    : <LeaderPromotionPage data={data} onOpenProfile={(employeeId) => setSelectedMemberId(employeeId)}/> )
+                  : <Overview data={data} user={user} execute={execute} onNavigate={setSection}/>
+                : section === "directorDashboard"
+                  ? role === "ADMIN" && organizationDashboardAccess
+                    ? <DirectorStoreSelector access={organizationDashboardAccess} accountEmail={user.email ?? ""} onSignOut={onSignOut} embedded />
+                    : <Overview data={data} user={user} execute={execute} onNavigate={setSection}/>
+                  : <CompanyPage data={data} execute={execute} />;
 
   const dailyIds: Section[] = ["overview", "evaluations", "surveys", "checklists"];
   const navGroups = [
@@ -304,16 +316,6 @@ export function Workspace({
               return <button key={item.id} type="button" aria-current={section === item.id ? "page" : undefined} className="shell-nav-item" onClick={() => { setSection(item.id); setSelectedMemberId(""); setNotice(null); closeMenu(); }}><span className="shell-nav-icon" aria-hidden="true">{sectionIcons[item.id]}</span><span className="shell-nav-text">{item.label}</span>{pendingCount > 0 && <span className="shell-nav-badge" aria-label={`${pendingCount} pendente${pendingCount === 1 ? "" : "s"}`}>{pendingCount}</span>}</button>;
             })}
           </div>)}
-          {role === "ADMIN" && canOpenOrganizationDashboard && onOpenOrganizationDashboard
-            && <div className="shell-nav-group">
-              <button type="button" className="shell-nav-item" onClick={() => {
-                closeMenu();
-                onOpenOrganizationDashboard();
-              }}>
-                <span className="shell-nav-icon" aria-hidden="true"><ChartBar size={18} weight="regular"/></span>
-                <span className="shell-nav-text">Dashboard do Diretor</span>
-              </button>
-            </div>}
         </nav>
         <div className="shell-account">
           <div className="shell-account-info">
@@ -355,6 +357,7 @@ const sectionIcons: Record<Section, ReactNode> = {
   settings: <Buildings size={18} weight="regular"/>,
   customerFeedback: <Star size={18} weight="regular"/>,
   reports: <ChatCircleText size={18} weight="regular"/>,
+  directorDashboard: <Buildings size={18} weight="regular"/>,
 };
 
 function Overview({ data, user, execute, onNavigate }: { data: WorkspaceData; user: User; execute: (operation: () => Promise<unknown>, message: string) => Promise<boolean>; onNavigate: (section: Section) => void }) {
@@ -633,24 +636,47 @@ function MemberRow({ member, teams, departments, jobTitles, editable, onOpenProf
   </>;
 }
 
-function LeaderDevelopmentPage({ data, onOpenProfile }: { data: WorkspaceData; onOpenProfile: (employeeId: string) => void }) {
+function LeaderDevelopmentPage({ data }: { data: WorkspaceData }) {
+  return <>
+    <PageHeading title="Notas mensais do PDI" subtitle="As notas são registradas automaticamente a partir das avaliações de desempenho concluídas." />
+    {data.developmentAccessAvailable === false && <div className="live-notice error" role="alert">O Firestore recusou a leitura dos dados de PDI para este perfil. Recarregue a pagina; se persistir, confira as permissoes da conta nas regras do projeto.</div>}
+    <AnnualPdiClosurePanel role="LEADER"/>
+  </>;
+}
+
+function LeaderPromotionPage({ data, onOpenProfile }: { data: WorkspaceData; onOpenProfile: (employeeId: string) => void }) {
   const employees = data.members.filter((person) => person.role === "EMPLOYEE" && person.status === "ACTIVE");
   return <>
-    <PageHeading title="Avaliações de Promoção/PDI" subtitle="Avalie os indicadores e as competências dos colaboradores para recomendar uma promoção." />
-    {data.developmentAccessAvailable === false && <div className="live-notice error" role="alert">O Firestore recusou a leitura dos dados de PDI para este perfil. Recarregue a pagina; se persistir, confira as permissoes da conta nas regras do projeto.</div>}
-    {data.restrictedPromotionHistory && <div className="live-notice" role="status">Registros antigos que incluem evidências de avaliações convencionais estão restritos à administração. As avaliações originais permanecem preservadas.</div>}
+    <PageHeading title="Indicações de promoção" subtitle="Avalie os indicadores e as competências para recomendar uma progressão de cargo. O PDI mensal continua registrado separadamente." />
+    {data.developmentAccessAvailable === false && <div className="live-notice error" role="alert">Não foi possível carregar os dados de promoção/PDI para este perfil. Atualize a página e tente novamente.</div>}
+    {data.restrictedPromotionHistory && <div className="live-notice" role="status">Parte do histórico de promoção está restrita à administração. As avaliações originais permanecem preservadas.</div>}
     <section className="live-panel development-panel">
       <div className="live-panel-heading"><div><h2>{employees.length} {plural(employees.length, "colaborador", "colaboradores")}</h2></div></div>
       {employees.length ? <div className="development-member-list">{employees.map((employee) => {
         const plan = data.developmentPlans.find((item) => item.employeeId === employee.uid);
-        const latestRequest = data.promotionRequests.filter((request) => request.employeeId === employee.uid).sort((a, b) => timestampMillis(b.submittedAt) - timestampMillis(a.submittedAt))[0];
+        const latestRequest = data.promotionRequests.filter((request) => request.employeeId === employee.uid)
+          .sort((first, second) => timestampMillis(second.submittedAt) - timestampMillis(first.submittedAt))[0];
+        const status = latestRequest?.status === "PENDING" ? "Indicação em análise"
+          : latestRequest?.status === "REJECTED" ? "Indicação reprovada"
+            : latestRequest?.status === "APPROVED" || plan?.status === "PROMOTED" ? "Promoção aprovada"
+              : "Sem indicação enviada";
         return <article className="development-member-card" key={employee.uid}>
-          <div className="development-member-identity"><span className="live-avatar" aria-hidden="true">{initials(employee.name)}</span><div><h3>{employee.name}</h3><p>{employee.positionTitle || "Cargo atual não informado"}{plan ? ` · Próximo cargo: ${plan.targetPosition}` : " · Sem avaliação enviada"}</p></div></div>
-          <div className="development-member-status">{latestRequest?.status === "PENDING" ? <span className="status-chip pending"><Clock size={14}/> Indicação em análise</span> : latestRequest?.status === "REJECTED" ? <span className="status-chip pending"><XCircle size={14}/> Indicação reprovada</span> : latestRequest?.status === "APPROVED" || plan?.status === "PROMOTED" ? <span className="status-chip done"><CheckCircle size={14}/> Promoção aprovada</span> : <span className="status-chip">Avaliação não enviada</span>}</div>
-          <button type="button" className="button button-outline button-small" onClick={() => onOpenProfile(employee.uid)}>{plan?.status === "PROMOTED" ? "Criar outro PDI" : plan ? "Gerenciar PDI" : "Criar PDI"} <ArrowLeft className="development-open-arrow" size={15}/></button>
+          <div className="development-member-identity"><span className="live-avatar" aria-hidden="true">{initials(employee.name)}</span>
+            <div><h3>{employee.name}</h3><p>{employee.positionTitle || "Cargo atual não informado"}</p></div></div>
+          <div className="development-member-status"><span className={`status-chip${latestRequest?.status === "PENDING" ? " pending" : latestRequest?.status === "APPROVED" ? " done" : ""}`}>{status}</span></div>
+          <button type="button" className="button button-outline button-small" onClick={() => onOpenProfile(employee.uid)}>Avaliar para promoção <ArrowLeft className="development-open-arrow" size={15}/></button>
         </article>;
-      })}</div> : <EmptyState title="Nenhum colaborador na equipe" text="Quando houver colaboradores ativos vinculados às suas equipes, você poderá criar os PDIs por aqui."/>}
+      })}</div> : <EmptyState title="Nenhum colaborador na equipe" text="Colaboradores ativos vinculados às suas equipes aparecerão aqui."/>}
     </section>
+  </>;
+}
+
+function LeaderMonthlyNotesPage({ data, employeeId, onBack }: { data: WorkspaceData; employeeId: string; onBack: () => void }) {
+  const employee = data.members.find((person) => person.uid === employeeId);
+  return <>
+    <button type="button" className="button button-outline button-small" onClick={onBack}>Voltar para a equipe</button>
+    <PageHeading title={employee ? `Notas mensais · ${employee.name}` : "Notas mensais do PDI"} subtitle="Notas calculadas a partir das avaliações de desempenho concluídas." />
+    <AnnualPdiClosurePanel role="LEADER" employeeId={employeeId}/>
   </>;
 }
 
@@ -856,7 +882,7 @@ function PromotionRequestForm({
     : `${points.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 4 })} p.p.`;
 
   return <div className="promotion-request-form">
-    <p>Preencha a avaliação de Promoção/PDI para o próximo cargo da sequência. O percentual representa o atingimento da meta, não o valor bruto do indicador.</p>
+    <p>Preencha a indicação de promoção para o próximo cargo da sequência. O percentual representa o atingimento da meta, não o valor bruto do indicador. O preenchimento mensal do PDI fica na seção PDI da equipe.</p>
     <label>Por que este colaborador está apto a progredir de cargo?
       <textarea value={justification} onChange={(event) => onJustificationChange(event.target.value)} maxLength={1500} minLength={20} rows={4} placeholder="Descreva resultados, responsabilidades assumidas e sinais de prontidão para o próximo cargo."/>
       <small>{justification.trim().length}/1.500 caracteres (mínimo 20)</small>
@@ -1013,6 +1039,7 @@ function PromotionRequestsPage({ data, execute }: { data: WorkspaceData; execute
   const hasFilters = Boolean(term || statusFilter);
   return <>
     <PageHeading title="Indicações de promoção" subtitle="Analise a avaliação por indicadores e competências antes de decidir." />
+    <AnnualPdiClosurePanel role="ADMIN"/>
     {data.developmentAccessAvailable === false && <div className="live-notice error" role="alert">O Firestore recusou a leitura dos dados de PDI para este perfil. Recarregue a pagina; se persistir, confira as permissoes da conta nas regras do projeto.</div>}
     <section className="live-panel development-panel">
       <div className="live-panel-heading"><div><h2>{pendingCount} {plural(pendingCount, "pendente", "pendentes")} · {allRequests.length} no histórico</h2></div></div>

@@ -8,6 +8,7 @@ import "./filters.css";
 import "./hb-redesign.css";
 import "./customer-feedback.css";
 import "./invitations.css";
+import "./annual-pdi.css";
 import { ThemeProvider } from "../components/ThemeProvider";
 import Script from "next/script";
 

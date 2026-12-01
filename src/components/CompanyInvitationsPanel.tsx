@@ -152,7 +152,12 @@ export function CompanyInvitationsPanel({
           </select>
         </label>
         <fieldset className="invitation-teams">
-          <legend>Equipes (opcional)</legend>
+          <legend>Vínculo com equipes <span>(opcional)</span></legend>
+          <p className="invitation-teams-help">
+            {role === "LEADER"
+              ? "Define quais equipes essa liderança poderá acompanhar e avaliar."
+              : "Define as equipes às quais essa pessoa colaboradora ficará vinculada."} Você pode ajustar esse vínculo depois em Pessoas.
+          </p>
           {groupedTeams.length ? groupedTeams.map(({ department, teams: departmentTeams }) => (
             <div className="invitation-team-group" key={department.id}>
               <b>{department.name}</b>

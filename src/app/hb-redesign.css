@@ -39,6 +39,11 @@
   --brand-orange-dark: #85570a;
   --brand-orange-light: #fdf0d3;
 
+  --success: #176b3a;
+  --success-soft: #eaf5ed;
+  --danger: #9f2626;
+  --danger-soft: #fceeed;
+
   --hb-action: #1678a9;
   --hb-action-hover: #0f5f89;
 
@@ -54,6 +59,11 @@
   --surface: #172229;
   --surface-soft: #1c2a32;
   --line: #2d3e48;
+
+  --success: #a8e4bc;
+  --success-soft: #1d392b;
+  --danger: #ffc0b5;
+  --danger-soft: #402724;
 
   --hb-action: #17699a;
   --hb-action-hover: #1d7aab;
@@ -706,6 +716,15 @@ body,
     font-weight: 600;
   }
 
+  /* Pessoas: alinhar rótulos e valores em duas colunas para reduzir a altura dos cartões. */
+  .member-table td[data-label] {
+    display: grid;
+    grid-template-columns: minmax(96px, .6fr) minmax(0, 1.4fr);
+    align-items: start;
+    gap: 8px;
+    font-size: 12px;
+  }
+
   :is(.member-table, .responsive-table) .row-actions { padding-top: 6px; }
 }
 
@@ -903,6 +922,12 @@ body,
 
 .admin-checklist-stepper li button > span {
   border-color: var(--line);
+}
+
+/* Checklist: manter o número legível sobre o círculo ativo/concluído em ambos os temas. */
+.admin-checklist-stepper .current button span,
+.admin-checklist-stepper .complete button span {
+  color: var(--surface);
 }
 
 :root:not([data-theme="dark"]) .live-empty > span {
@@ -1715,9 +1740,9 @@ select:not([multiple]) {
 }
 
 .administrative-report-target.selected {
-  border-color: var(--primary);
+  border: 1px solid var(--brand-blue);
   border-radius: 6px;
-  background: color-mix(in srgb, var(--primary) 7%, var(--surface));
+  background: var(--brand-blue-light);
 }
 
 .administrative-report-target .text-link {
@@ -1729,9 +1754,9 @@ select:not([multiple]) {
   display: grid;
   gap: var(--space-4);
   padding: var(--space-4);
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: 10px;
-  background: var(--surface-subtle, var(--surface));
+  background: var(--surface-soft);
 }
 
 .administrative-report-form-heading h3 {
@@ -1742,8 +1767,9 @@ select:not([multiple]) {
 .administrative-report-form-heading span,
 .administrative-report-meta,
 .administrative-report-entry-date {
-  color: var(--muted);
-  font-size: .86rem;
+  color: var(--text-muted);
+  font-size: .9rem;
+  line-height: 1.45;
 }
 
 .administrative-report-fields {
@@ -1765,13 +1791,19 @@ select:not([multiple]) {
 .administrative-report-form .comment-label,
 .administrative-report-correction .comment-label {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 6px;
 }
 
 .administrative-report-form textarea,
 .administrative-report-correction textarea {
+  display: block;
   width: 100%;
   min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  font-size: 14px;
   resize: vertical;
 }
 
@@ -1784,22 +1816,22 @@ select:not([multiple]) {
   display: grid;
   gap: var(--space-3);
   padding: var(--space-4);
-  border: 1px solid var(--border);
-  border-inline-start: 4px solid var(--muted);
+  border: 1px solid var(--line);
+  border-inline-start: 4px solid var(--text-muted);
   border-radius: 10px;
   background: var(--surface);
 }
 
 .administrative-report-entry.category-positive {
-  border-inline-start-color: var(--success, #23844d);
+  border-inline-start-color: var(--success);
 }
 
 .administrative-report-entry.category-negative {
-  border-inline-start-color: var(--danger, #bb3434);
+  border-inline-start-color: var(--danger);
 }
 
 .administrative-report-entry.category-informative {
-  border-inline-start-color: var(--primary);
+  border-inline-start-color: var(--brand-blue);
 }
 
 .administrative-report-entry-heading,
@@ -1817,14 +1849,14 @@ select:not([multiple]) {
   min-height: 28px;
   padding: 3px 10px;
   border-radius: 999px;
-  background: var(--surface-subtle, #f3f4f6);
-  font-size: .82rem;
+  background: var(--surface-soft);
+  font-size: .9rem;
   font-weight: 700;
 }
 
-.administrative-report-category.category-positive { color: var(--success, #176b3a); }
-.administrative-report-category.category-negative { color: var(--danger, #a32323); }
-.administrative-report-category.category-informative { color: var(--primary); }
+.administrative-report-category.category-positive { background: var(--success-soft); color: var(--success); }
+.administrative-report-category.category-negative { background: var(--danger-soft); color: var(--danger); }
+.administrative-report-category.category-informative { background: var(--brand-blue-light); color: var(--brand-blue-dark); }
 
 .administrative-report-description {
   margin: 0;
@@ -1855,8 +1887,8 @@ select:not([multiple]) {
   display: grid;
   gap: 4px;
   padding: var(--space-3);
-  border-inline-start: 2px solid var(--border);
-  background: var(--surface-subtle, #f7f7f7);
+  border-inline-start: 2px solid var(--line);
+  background: var(--surface-soft);
 }
 
 .administrative-report-revision small {
@@ -1886,5 +1918,69 @@ select:not([multiple]) {
 
   .administrative-report-target {
     align-items: flex-start;
+  }
+
+  /* Relatos: dar largura ao título e colocar a contagem numa linha própria no celular. */
+  .administrative-reports-panel > .live-panel-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .administrative-reports-panel > .live-panel-heading > div {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .administrative-reports-panel > .live-panel-heading h2,
+  .administrative-reports-panel > .live-panel-heading p {
+    overflow-wrap: anywhere;
+  }
+
+  .administrative-reports-panel > .live-panel-heading > .status-chip {
+    align-self: flex-start;
+    white-space: normal;
+  }
+}
+
+/* Configuração: manter Editar e Excluir juntos em telas estreitas. */
+@media (max-width: 600px) {
+  .configuration-stage-departments .configuration-entity-row,
+  .configuration-stage-teams .configuration-entity-row {
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr) max-content max-content;
+    grid-template-rows: auto auto;
+    align-items: center;
+    gap: 4px 8px;
+  }
+
+  .configuration-stage-departments .configuration-entity-icon,
+  .configuration-stage-teams .configuration-entity-icon {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+  }
+
+  .configuration-stage-departments .configuration-entity-name,
+  .configuration-stage-teams .configuration-entity-name {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .configuration-stage-departments .configuration-entity-count,
+  .configuration-stage-teams .configuration-entity-count {
+    grid-column: 2;
+    grid-row: 2;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .configuration-stage-departments .configuration-entity-edit,
+  .configuration-stage-teams .configuration-entity-edit {
+    grid-column: 2 / -1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content max-content;
+    gap: 8px;
+    min-width: 0;
   }
 }

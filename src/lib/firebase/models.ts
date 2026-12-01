@@ -164,6 +164,70 @@ export interface DevelopmentPlanDocument {
   updatedAt?: unknown;
 }
 
+export interface AnnualPdiMonthSnapshot {
+  month: number;
+  average: number | null;
+  evaluationCount: number;
+  evaluations: Array<{
+    evaluationId: string;
+    cycleId: string;
+    cycleName: string;
+    evaluatorId: string;
+    score: number;
+    submittedAt: string;
+  }>;
+  monthlyPdi?: MonthlyPdiDocument | null;
+}
+
+export interface AnnualPdiSnapshot {
+  year: number;
+  employeeId: string;
+  months: AnnualPdiMonthSnapshot[];
+  average: number | null;
+  coverage: number;
+  totalMonths: 12;
+  scoreScale?: "FIVE" | "PDI_POINTS";
+}
+
+export interface MonthlyPdiDocument {
+  id?: string;
+  employeeId: string;
+  employeeName: string;
+  leaderId: string;
+  leaderName: string;
+  companyId: string;
+  year: number;
+  month: number;
+  indicators: PromotionIndicatorSnapshot[];
+  competencies: PromotionCompetencySnapshot[];
+  result: PromotionResultSnapshot & { finalScore: number };
+  revision: number;
+  submittedAt?: unknown;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface AnnualPdiClosureDocument extends AnnualPdiSnapshot {
+  id?: string;
+  employeeName: string;
+  leaderId: string;
+  leaderName: string;
+  companyId: string;
+  storeId: string | null;
+  storeName: string;
+  revision: number;
+  revisionCount: number;
+  submittedAt?: unknown;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface AnnualPdiLeaderSummary {
+  employee: { uid: string; name: string; positionTitle: string };
+  summary: AnnualPdiSnapshot;
+  closure: AnnualPdiClosureDocument | null;
+}
+
 export interface PromotionEvaluationSnapshot {
   evaluationId: string;
   cycleName: string;

@@ -84,11 +84,29 @@
                                            "fieldPath":  "marketId",
                                            "order":  "ASCENDING"
                                        },
+                                               {
+                                                   "fieldPath":  "feedbackArea",
+                                                   "order":  "ASCENDING"
+                                               },
                                        {
                                            "fieldPath":  "submittedAt",
                                            "order":  "DESCENDING"
                                        }
                                    ]
+                    },
+                    {
+                        "collectionGroup":  "customerFeedbackResponses",
+                        "queryScope":  "COLLECTION",
+                        "fields":  [
+                                               {
+                                                   "fieldPath":  "feedbackArea",
+                                                   "order":  "ASCENDING"
+                                               },
+                                               {
+                                                   "fieldPath":  "submittedAt",
+                                                   "order":  "DESCENDING"
+                                               }
+                                           ]
                     },
                     {
                         "collectionGroup":  "invitations",

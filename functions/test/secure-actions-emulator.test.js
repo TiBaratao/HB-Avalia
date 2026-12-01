@@ -282,6 +282,8 @@ test("customer QR feedback is isolated from internal evaluations and requires ac
   const dashboardBeforeThreshold = await manageCustomerFeedback(db, "admin", { companyId, action: "list" });
   assert.equal(dashboardBeforeThreshold.summary.responseCount, 1);
   assert.equal(dashboardBeforeThreshold.summary.averageRating, null);
+  const butcherResponse = dashboardBeforeThreshold.recentResponses.find((response) => response.comment === "Atendimento muito bom.");
+  assert.equal(butcherResponse.feedbackArea, "BUTCHER");
   assert.ok(dashboardBeforeThreshold.recentResponses.some((response) => response.comment === "Atendimento muito bom."));
   assert.equal(dashboardBeforeThreshold.locations.find((location) => location.kind === "MARKET" && location.marketId === "matriz").responseCount, 1);
   assert.equal(dashboardBeforeThreshold.locations.find((location) => location.kind === "MARKET" && location.marketId === "matriz").averageRating, null);
@@ -536,14 +538,9 @@ test("confirmed legacy Matrix company preserves all feedback markets and unassig
   const dashboard = await manageCustomerFeedback(db, adminUid, { companyId, action: "list" });
   assert.deepEqual(dashboard.markets.map(({ id }) => id), ["matriz", "loja-2", "summit"]);
   assert.ok(dashboard.locations.some((location) => location.id === "general" && location.marketId === null));
-  assert.equal(dashboard.summary.responseCount, 5);
-  assert.equal(dashboard.summary.averageRating, 3);
-  assert.deepEqual(
-    new Set(dashboard.recentResponses.map((response) => response.id)),
-    new Set(["feedback-matriz", "feedback-loja-2", "feedback-summit", "feedback-null", "feedback-missing"]),
-  );
-  assert.equal(dashboard.recentResponses.find((response) => response.id === "feedback-null").marketId, null);
-  assert.equal(dashboard.recentResponses.find((response) => response.id === "feedback-missing").marketId, null);
+  assert.equal(dashboard.summary.responseCount, 0);
+  assert.equal(dashboard.summary.averageRating, null);
+  assert.deepEqual(dashboard.recentResponses, []);
 
   const generalForm = await getPublicCustomerFeedbackForm(db, newTokens.general);
   assert.equal(generalForm.location.kind, "GENERAL");
@@ -555,7 +552,9 @@ test("confirmed legacy Matrix company preserves all feedback markets and unassig
   }, "legacy-matrix-client");
 
   const afterSubmission = await manageCustomerFeedback(db, adminUid, { companyId, action: "list" });
-  assert.equal(afterSubmission.summary.responseCount, 6);
+  assert.equal(afterSubmission.summary.responseCount, 1);
+  assert.equal(afterSubmission.summary.averageRating, null);
+  assert.deepEqual(afterSubmission.recentResponses.map((response) => response.feedbackArea), ["BUTCHER"]);
   assert.ok(afterSubmission.recentResponses.some((response) =>
     response.sourceLocationId === "general" && response.marketId === null));
 });

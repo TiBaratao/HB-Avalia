@@ -22,6 +22,7 @@ import {
   type QuerySnapshot,
 } from "firebase/firestore";
 import { getFirebaseAuth, getFirebaseDb } from "./client";
+import type { PromotionCompetencyInput, PromotionIndicatorInput } from "../../../functions/promotion-scoring";
 import {
   checklistAssignmentDocument,
   checklistAssignmentResults,
@@ -57,6 +58,8 @@ import type {
   FirebaseEvaluationType,
   FirebaseRole,
   AdministrativeReportCategory,
+  AnnualPdiClosureDocument,
+  AnnualPdiLeaderSummary,
   PromotionEvaluationSnapshot,
   SurveyDocument,
   SurveyQuestion,
@@ -430,6 +433,38 @@ async function requestServerApi(url: string, method: "GET" | "POST" | "PATCH", i
   const result = payload as Record<string, unknown>;
   if (!response.ok) {
     throw new Error(typeof result.error === "string" ? result.error : "Não foi possível processar a solicitação.");
+  }
+  return result;
+}
+
+export async function loadAnnualPdi(year: number) {
+  const result = await requestServerApi(`/api/annual-pdi?year=${encodeURIComponent(String(year))}`, "GET");
+  if (result.year !== year) throw new Error("O servidor retornou um ano inválido para o fechamento anual.");
+  if (result.role === "ADMIN" && Array.isArray(result.closures)) {
+    return { role: "ADMIN" as const, year, closures: result.closures as AnnualPdiClosureDocument[] };
+  }
+  if (result.role === "LEADER" && Array.isArray(result.summaries)) {
+    return { role: "LEADER" as const, year, summaries: result.summaries as AnnualPdiLeaderSummary[] };
+  }
+  throw new Error("O servidor retornou dados inválidos para o fechamento anual.");
+}
+
+export async function sendAnnualPdiClosure(employeeId: string, year: number, resend = false) {
+  const result = await requestServerApi("/api/annual-pdi", "POST", { employeeId, year, resend });
+  if (typeof result.closureId !== "string" || typeof result.revision !== "number") {
+    throw new Error("O servidor retornou um fechamento anual inválido.");
+  }
+  return result;
+}
+
+export async function saveMonthlyPdi(input: {
+  employeeId: string;
+  indicators: PromotionIndicatorInput[];
+  competencies: PromotionCompetencyInput[];
+}) {
+  const result = await requestServerApi("/api/monthly-pdi", "POST", input);
+  if (typeof result.recordId !== "string" || typeof result.revision !== "number" || typeof result.score !== "number") {
+    throw new Error("O servidor retornou um PDI mensal inválido.");
   }
   return result;
 }

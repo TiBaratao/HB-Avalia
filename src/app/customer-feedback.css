@@ -277,7 +277,24 @@
 .customer-feedback-summary dd small {
   margin-left: 4px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.customer-feedback-summary .customer-feedback-average {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 8px 0 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.customer-feedback-summary .customer-feedback-average b {
+  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 650;
 }
 
 .customer-feedback-panel {

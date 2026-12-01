@@ -125,11 +125,13 @@ export function DirectorStoreSelector({
   accountEmail,
   onSignOut,
   onBack,
+  embedded = false,
 }: {
   access: OrganizationDashboardAccess;
   accountEmail: string;
   onSignOut: () => void;
   onBack?: () => void;
+  embedded?: boolean;
 }) {
   const [selectedStoreId, setSelectedStoreId] = useState("");
   const [management, setManagement] = useState<OrganizationManagement | null>(null);
@@ -948,7 +950,7 @@ export function DirectorStoreSelector({
   }
 
   return (
-    <div className="shell">
+    <div className={`shell${embedded ? " director-embedded" : ""}`}>
       {menuOpen && <button type="button" className="shell-overlay" aria-label="Fechar menu" onClick={closeMenu} />}
       <aside className={`shell-sidebar${menuOpen ? " is-open" : ""}`} id="director-sidebar" ref={drawerRef} aria-label="Menu">
         <div className="shell-company">
@@ -990,7 +992,7 @@ export function DirectorStoreSelector({
         </div>
       </aside>
       <main className="shell-main">
-        <header className="shell-topbar">
+        {!embedded && <header className="shell-topbar">
           <button type="button" ref={menuButtonRef} className="shell-menu-button" aria-label="Abrir menu" aria-expanded={menuOpen} aria-controls="director-sidebar" onClick={() => setMenuOpen(true)}>
             <List size={22} aria-hidden="true" />
           </button>
@@ -998,7 +1000,7 @@ export function DirectorStoreSelector({
           <button type="button" className="button button-outline button-small shell-refresh" disabled={managementLoading} onClick={() => void refreshManagement()}>
             <ArrowsClockwise size={15} aria-hidden="true" /><span>{managementLoading ? "Atualizando…" : "Atualizar"}</span>
           </button>
-        </header>
+        </header>}
         <div className="live-content director-content">
           <section className="live-page-heading">
             <span className="eyebrow">ADMINISTRAÇÃO ORGANIZACIONAL</span>
@@ -1006,6 +1008,9 @@ export function DirectorStoreSelector({
             <p>{isOrganizationAdmin
               ? "Painel consolidado das lojas e gestão organizacional."
               : "Painel geral das unidades, administração de convites e transferências de usuários."}</p>
+            {embedded && <button type="button" className="button button-outline button-small director-embedded-refresh" disabled={managementLoading} onClick={() => void refreshManagement()}>
+              <ArrowsClockwise size={15} aria-hidden="true"/><span>{managementLoading ? "Atualizando…" : "Atualizar painel"}</span>
+            </button>}
           </section>
 
           <section id="director-overview" className="live-panel director-management-panel" aria-label={activeLabel}>

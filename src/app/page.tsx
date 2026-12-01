@@ -20,7 +20,6 @@ export default function HomePage() {
   const [profileError, setProfileError] = useState("");
   const [access, setAccess] = useState<CurrentAccess | null>(null);
   const [profileVersion, setProfileVersion] = useState(0);
-  const [showOrganizationDashboard, setShowOrganizationDashboard] = useState(false);
 
   useEffect(() => {
     try {
@@ -40,7 +39,6 @@ export default function HomePage() {
     if (!user) {
       setProfileStatus("missing");
       setAccess(null);
-      setShowOrganizationDashboard(false);
       return;
     }
     if (!user.emailVerified) {
@@ -80,21 +78,12 @@ export default function HomePage() {
   if (access.accessType === "DIRECTOR") {
     return <DirectorStoreSelector access={access} accountEmail={user.email ?? ""} onSignOut={() => void signOutCurrentUser()} />;
   }
-  if (showOrganizationDashboard && access.organizationDashboard) {
-    return <DirectorStoreSelector
-      access={access.organizationDashboard}
-      accountEmail={user.email ?? ""}
-      onSignOut={() => void signOutCurrentUser()}
-      onBack={() => setShowOrganizationDashboard(false)}
-    />;
-  }
   return <Workspace
     key={`${user.uid}:${access.companyId}`}
     user={user}
     companyId={access.companyId}
     onSignOut={() => void signOutCurrentUser()}
-    canOpenOrganizationDashboard={Boolean(access.organizationDashboard)}
-    onOpenOrganizationDashboard={() => setShowOrganizationDashboard(true)}
+    organizationDashboardAccess={access.organizationDashboard}
   />;
 }
 

@@ -15,6 +15,7 @@ export function Modal({
   onClose,
   children,
   actions,
+  className = "demo-dialog",
   variant = "dialog",
   closeOnScrim = true,
   initialFocusRef,
@@ -23,6 +24,7 @@ export function Modal({
   onClose: () => void;
   children: ReactNode;
   actions?: ReactNode;
+  className?: string;
   variant?: "dialog" | "alertdialog";
   closeOnScrim?: boolean;
   initialFocusRef?: RefObject<HTMLElement | null>;
@@ -86,7 +88,7 @@ export function Modal({
     >
       <section
         ref={containerRef}
-        className="demo-dialog"
+        className={className}
         role={variant}
         aria-modal="true"
         aria-labelledby={titleId}

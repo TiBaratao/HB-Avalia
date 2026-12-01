@@ -430,6 +430,20 @@ service cloud.firestore {
         allow delete: if isAdmin(companyId);
       }
 
+      match /annualPdiClosures/{closureId} {
+        allow read, write: if false;
+        match /revisions/{revisionId} {
+          allow read, write: if false;
+        }
+      }
+
+      match /monthlyPdi/{recordId} {
+        allow read, write: if false;
+        match /revisions/{revisionId} {
+          allow read, write: if false;
+        }
+      }
+
       match /promotionRequests/{requestId} {
         allow get: if isAdmin(companyId)
           || (isLeader(companyId)

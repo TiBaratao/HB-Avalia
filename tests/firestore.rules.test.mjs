@@ -444,3 +444,38 @@ test("organization registry remains inaccessible to browser clients, including d
     name: "Summit",
   }));
 });
+
+test("annual PDI closure snapshots and revision history are server-only", async () => {
+  const contexts = [
+    testEnv.authenticatedContext("admin", { email: "admin@example.test" }).firestore(),
+    testEnv.authenticatedContext("leader", { email: "leader@example.test" }).firestore(),
+    testEnv.authenticatedContext("employee", { email: "employee@example.test" }).firestore(),
+    testEnv.authenticatedContext("admin-other-company", { email: "admin-other@example.test" }).firestore(),
+    testEnv.unauthenticatedContext().firestore(),
+  ];
+  for (const db of contexts) {
+    const closure = doc(db, `companies/${companyId}/annualPdiClosures/employee_2026`);
+    const revision = doc(db, `companies/${companyId}/annualPdiClosures/employee_2026/revisions/000001`);
+    await assertFails(getDoc(closure));
+    await assertFails(setDoc(closure, { year: 2026, employeeId: "employee", average: 4 }));
+    await assertFails(getDoc(revision));
+    await assertFails(setDoc(revision, { year: 2026, employeeId: "employee", average: 4 }));
+  }
+});
+
+test("monthly PDI records and revision history are server-only", async () => {
+  const contexts = [
+    testEnv.authenticatedContext("admin", { email: "admin@example.test" }).firestore(),
+    testEnv.authenticatedContext("leader", { email: "leader@example.test" }).firestore(),
+    testEnv.authenticatedContext("employee", { email: "employee@example.test" }).firestore(),
+    testEnv.unauthenticatedContext().firestore(),
+  ];
+  for (const db of contexts) {
+    const record = doc(db, `companies/${companyId}/monthlyPdi/employee_2026_01`);
+    const revision = doc(db, `companies/${companyId}/monthlyPdi/employee_2026_01/revisions/000001`);
+    await assertFails(getDoc(record));
+    await assertFails(setDoc(record, { year: 2026, month: 1, employeeId: "employee" }));
+    await assertFails(getDoc(revision));
+    await assertFails(setDoc(revision, { year: 2026, month: 1, employeeId: "employee" }));
+  }
+});

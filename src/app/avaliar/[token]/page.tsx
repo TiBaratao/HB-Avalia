@@ -3,8 +3,8 @@ import { CustomerFeedbackForm } from "@/components/CustomerFeedbackForm";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
-  title: "Avalie sua experiência | HB Avalia",
-  description: "Compartilhe sua experiência com o supermercado.",
+  title: "Avalie o Açougue | HB Avalia",
+  description: "Compartilhe sua experiência com o Açougue da loja.",
   robots: { index: false, follow: false },
 };
 
