@@ -246,11 +246,11 @@ export async function loadWorkspaceData(companyId: string, uid: string): Promise
     withAccessContext("Leitura das pesquisas", getDocs(member.role === "ADMIN"
       ? companyCollection(companyId, "surveys")
       : query(companyCollection(companyId, "surveys"), where("active", "==", true)))),
-    withAccessContext("Leitura dos modelos de checklist", getDocs(member.role === "ADMIN"
-      ? companyCollection(companyId, "checklistTemplates")
-      : member.role === "LEADER"
-        ? query(companyCollection(companyId, "checklistTemplates"), where("createdById", "==", uid))
-        : query(companyCollection(companyId, "checklistTemplates"), where("active", "==", true)))),
+    member.role === "EMPLOYEE"
+      ? Promise.resolve(null)
+      : withAccessContext("Leitura dos modelos de checklist", getDocs(member.role === "ADMIN"
+        ? companyCollection(companyId, "checklistTemplates")
+        : query(companyCollection(companyId, "checklistTemplates"), where("createdById", "==", uid)))),
   ] as const);
 
   let evaluationQuery;
@@ -288,12 +288,7 @@ export async function loadWorkspaceData(companyId: string, uid: string): Promise
     await withAccessContext("Preparação das listas de pessoas por equipe", syncTeamRosters(companyId, members));
   }
 
-  const assignmentIds = [uid];
-  const assignmentTargets = member.role === "ADMIN"
-    ? []
-    : member.role === "LEADER"
-      ? [...new Set([uid, ...members.filter((person) => person.role === "EMPLOYEE").map((person) => person.uid)])]
-      : assignmentIds;
+  const assignmentTargets = member.role === "LEADER" ? [uid] : [];
   const assignmentSnapshots = member.role === "ADMIN"
     ? [await withAccessContext("Leitura das atribuições de checklist", getDocs(companyCollection(companyId, "checklistAssignments")))]
     : await Promise.all(assignmentTargets.map((personId) => withAccessContext("Leitura das atribuições de checklist", getDocs(query(
@@ -397,7 +392,7 @@ export async function loadWorkspaceData(companyId: string, uid: string): Promise
     cycles: withIds<CycleDocument>(cycleSnapshots),
     surveys,
     completedSurveyIds: surveyStates.filter(([, completed]) => completed).map(([surveyId]) => surveyId),
-    templates: withIds<ChecklistTemplateDocument>(templateSnapshots),
+    templates: templateSnapshots ? withIds<ChecklistTemplateDocument>(templateSnapshots) : [],
     assignments: uniqueAssignments,
     results: Object.fromEntries(resultPairs),
     evaluations: evaluationItems,
@@ -836,6 +831,9 @@ export async function createChecklistTemplate(companyId: string, input: {
   if (!teamIds.length) {
     throw new Error("Selecione ao menos uma equipe para este checklist.");
   }
+  if (input.responsible !== "LEADER") {
+    throw new Error("Somente líderes podem ser responsáveis por checklists.");
+  }
   validateChecklistSchedule(input.frequency, input.scheduleEnabled, input.publishWeekday, input.publishDayOfMonth);
   return addDoc(companyCollection(companyId, "checklistTemplates"), {
     ...input,
@@ -879,6 +877,9 @@ export async function saveChecklistTemplate(companyId: string, templateId: strin
   }
   if (!teamIds.length) {
     throw new Error("Selecione ao menos uma equipe para este checklist.");
+  }
+  if (input.responsible !== "LEADER") {
+    throw new Error("Somente líderes podem ser responsáveis por checklists.");
   }
   validateChecklistSchedule(input.frequency, input.scheduleEnabled, input.publishWeekday, input.publishDayOfMonth);
   await updateDoc(doc(getFirebaseDb(), "companies", companyId, "checklistTemplates", templateId), {
@@ -972,6 +973,9 @@ export async function createChecklistAssignments(input: {
   const db = getFirebaseDb();
   const targets = [...new Set(input.assignedToIds)];
   if (!targets.length) throw new Error("Selecione ao menos uma pessoa para atribuir o checklist.");
+  if (input.template.responsible !== "LEADER") {
+    throw new Error("Somente modelos destinados aos líderes podem receber atribuições.");
+  }
   if (input.template.items.length > 450) throw new Error("Este checklist tem tarefas demais para ser atribuído.");
   const scheduledFor = getChecklistPublicationDate(input.publishOn ?? "TODAY");
   const dueAt = input.template.frequency === "CUSTOM"
@@ -982,11 +986,11 @@ export async function createChecklistAssignments(input: {
     throw new Error("O prazo do checklist precisa ser igual ou posterior à data de publicação.");
   }
   if (input.assignedByRole !== "ADMIN" && (
-    input.template.responsible !== "EMPLOYEE"
+    input.template.responsible !== "LEADER"
     || input.template.createdById !== input.assignedById
     || !input.template.teamIds?.length
   )) {
-    throw new Error("Líderes só podem atribuir modelos próprios de colaboradores às equipes vinculadas.");
+    throw new Error("Líderes só podem atribuir os próprios modelos às equipes vinculadas.");
   }
 
   const assignments = targets.map((assignedToId) => ({

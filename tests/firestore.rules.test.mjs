@@ -94,6 +94,51 @@ beforeEach(async () => {
       audience: ["EMPLOYEE"], active: true,
       questions: [{ id: "q1", prompt: "Como foi?", type: "TEXT" }],
     });
+    const checklistItems = [{ id: "item-1", description: "Conferir área", position: 0 }];
+    await setDoc(doc(db, `companies/${companyId}/checklistTemplates/leader-template`), {
+      createdById: "leader",
+      name: "Checklist da liderança",
+      departmentId: "operations",
+      frequency: "DAILY",
+      responsible: "LEADER",
+      items: checklistItems,
+      teamIds: ["team-1"],
+      active: true,
+    });
+    await setDoc(doc(db, `companies/${companyId}/checklistTemplates/employee-template`), {
+      createdById: "leader",
+      name: "Checklist antigo de colaborador",
+      departmentId: "operations",
+      frequency: "DAILY",
+      responsible: "EMPLOYEE",
+      items: checklistItems,
+      teamIds: ["team-1"],
+      active: true,
+    });
+    for (const [assignmentId, assignedToId] of [
+      ["leader-assignment", "leader"],
+      ["employee-assignment", "employee"],
+    ]) {
+      const assignmentRef = doc(db, `companies/${companyId}/checklistAssignments/${assignmentId}`);
+      await setDoc(assignmentRef, {
+        templateId: "leader-template",
+        name: "Checklist da liderança",
+        departmentId: "operations",
+        items: checklistItems,
+        assignedToId,
+        assignedById: "admin",
+        status: "PENDING",
+        dueAt: "2099-01-01",
+        frequency: "DAILY",
+        scheduledFor: "2099-01-01",
+        createdAt: serverTimestamp(),
+      });
+      await setDoc(doc(assignmentRef, "results/item-1"), {
+        status: "PENDING",
+        observation: "",
+        completedAt: null,
+      });
+    }
   });
 });
 
@@ -130,6 +175,119 @@ test("clients cannot self-enroll, create a company, or write a user profile", as
     name: "Nova Empresa",
     ownerUid: "first-admin",
     createdAt: serverTimestamp(),
+  }));
+});
+
+test("only leaders can access and complete checklists", async () => {
+  const employeeDb = testEnv.authenticatedContext("employee", { email: "employee@example.test" }).firestore();
+  const leaderDb = testEnv.authenticatedContext("leader", { email: "leader@example.test" }).firestore();
+  const adminDb = testEnv.authenticatedContext("admin", { email: "admin@example.test" }).firestore();
+  const leaderTemplate = doc(employeeDb, `companies/${companyId}/checklistTemplates/leader-template`);
+  const employeeAssignment = doc(employeeDb, `companies/${companyId}/checklistAssignments/employee-assignment`);
+  const employeeResult = doc(employeeAssignment, "results/item-1");
+
+  await assertFails(getDoc(leaderTemplate));
+  await assertFails(getDoc(employeeAssignment));
+  await assertFails(updateDoc(employeeResult, {
+    status: "COMPLETED",
+    completedAt: serverTimestamp(),
+  }));
+
+  const leaderAssignment = doc(leaderDb, `companies/${companyId}/checklistAssignments/leader-assignment`);
+  await assertSucceeds(getDoc(doc(leaderDb, `companies/${companyId}/checklistTemplates/leader-template`)));
+  await assertSucceeds(getDoc(leaderAssignment));
+  await assertSucceeds(updateDoc(doc(leaderAssignment, "results/item-1"), {
+    status: "COMPLETED",
+    completedAt: serverTimestamp(),
+  }));
+  await assertSucceeds(setDoc(doc(leaderDb, `companies/${companyId}/checklistAssignments/leader-self-created`), {
+    templateId: "leader-template",
+    name: "Checklist da liderança",
+    departmentId: "operations",
+    items: [{ id: "item-1", description: "Conferir área", position: 0 }],
+    assignedToId: "leader",
+    assignedById: "leader",
+    status: "PENDING",
+    dueAt: "2099-01-01",
+    frequency: "DAILY",
+    scheduledFor: "2099-01-01",
+    createdAt: serverTimestamp(),
+  }));
+  await assertFails(setDoc(doc(leaderDb, `companies/${companyId}/checklistAssignments/leader-employee-assignment`), {
+    templateId: "leader-template",
+    name: "Checklist da liderança",
+    departmentId: "operations",
+    items: [{ id: "item-1", description: "Conferir área", position: 0 }],
+    assignedToId: "employee",
+    assignedById: "leader",
+    status: "PENDING",
+    dueAt: "2099-01-01",
+    frequency: "DAILY",
+    scheduledFor: "2099-01-01",
+    createdAt: serverTimestamp(),
+  }));
+  await assertSucceeds(setDoc(doc(leaderDb, `companies/${companyId}/checklistTemplates/leader-new-template`), {
+    createdById: "leader",
+    name: "Novo checklist",
+    departmentId: "operations",
+    frequency: "DAILY",
+    responsible: "LEADER",
+    items: [{ id: "item-1", description: "Conferir área", position: 0 }],
+    teamIds: ["team-1"],
+    active: true,
+  }));
+  await assertFails(setDoc(doc(leaderDb, `companies/${companyId}/checklistTemplates/employee-new-template`), {
+    createdById: "leader",
+    name: "Checklist de colaborador",
+    departmentId: "operations",
+    frequency: "DAILY",
+    responsible: "EMPLOYEE",
+    items: [{ id: "item-1", description: "Conferir área", position: 0 }],
+    teamIds: ["team-1"],
+    active: true,
+  }));
+
+  await assertSucceeds(setDoc(doc(adminDb, `companies/${companyId}/checklistAssignments/admin-leader-assignment`), {
+    templateId: "leader-template",
+    name: "Checklist da liderança",
+    departmentId: "operations",
+    items: [{ id: "item-1", description: "Conferir área", position: 0 }],
+    assignedToId: "leader-2",
+    assignedById: "admin",
+    status: "PENDING",
+    dueAt: "2099-01-01",
+    frequency: "DAILY",
+    scheduledFor: "2099-01-01",
+    createdAt: serverTimestamp(),
+  }));
+  await assertSucceeds(setDoc(doc(adminDb, `companies/${companyId}/checklistAssignments/admin-leader-assignment/results/item-1`), {
+    status: "PENDING",
+    observation: "",
+    completedAt: null,
+  }));
+  await assertFails(setDoc(doc(adminDb, `companies/${companyId}/checklistTemplates/admin-employee-template`), {
+    responsible: "EMPLOYEE",
+  }));
+  await assertFails(updateDoc(doc(adminDb, `companies/${companyId}/checklistAssignments/leader-assignment`), {
+    status: "COMPLETED",
+    updatedAt: serverTimestamp(),
+  }));
+  await assertFails(setDoc(doc(adminDb, `companies/${companyId}/checklistAssignments/admin-employee-assignment`), {
+    templateId: "leader-template",
+    name: "Checklist da liderança",
+    departmentId: "operations",
+    items: [{ id: "item-1", description: "Conferir área", position: 0 }],
+    assignedToId: "employee",
+    assignedById: "admin",
+    status: "PENDING",
+    dueAt: "2099-01-01",
+    frequency: "DAILY",
+    scheduledFor: "2099-01-01",
+    createdAt: serverTimestamp(),
+  }));
+  await assertFails(updateDoc(doc(adminDb, `companies/${companyId}/checklistAssignments/leader-assignment/results/item-1`), {
+    status: "COMPLETED",
+    completedAt: serverTimestamp(),
   }));
 });
 

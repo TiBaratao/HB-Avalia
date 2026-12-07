@@ -13,7 +13,7 @@ import {
   type PromotionEvaluationPreview,
   type PromotionIndicatorInput,
 } from "../../functions/promotion-scoring";
-import { getPromotionCareerProgress } from "../../functions/promotion-career-path";
+import { getPromotionCareerProgress, PROMOTION_CAREER_PATH } from "../../functions/promotion-career-path";
 import { CompanyLogo } from "./CompanyLogo";
 import { DirectorStoreSelector } from "./DirectorStoreSelector";
 import { AnnualPdiClosurePanel } from "./AnnualPdiClosurePanel";
@@ -239,7 +239,7 @@ export function Workspace({
 
   const role = data.member.role;
   const pendingEvaluationCount = getPendingEvaluationCount(data);
-  const pendingChecklistCount = getPendingChecklistCount(data, user.uid);
+  const pendingChecklistCount = role === "EMPLOYEE" ? 0 : getPendingChecklistCount(data, user.uid);
   const nav: Array<{ id: Section; label: string }> = role === "ADMIN"
     ? [
       { id: "overview", label: "Visão geral" }, { id: "team", label: "Pessoas e equipes" },
@@ -250,20 +250,25 @@ export function Workspace({
       { id: "surveys", label: "Pesquisas" }, { id: "checklists", label: "Checklists" }, { id: "customerFeedback", label: "Avaliação de Clientes" }, { id: "promotions", label: "Promoções" }, { id: "settings", label: "Empresa" },
     ]
     : [
-      { id: "overview", label: "Início" }, { id: "team", label: "Minha equipe" },
+      { id: "overview", label: "Início" },
+      ...(role === "LEADER" ? [{ id: "team" as const, label: "Minha equipe" }] : []),
       { id: "evaluations", label: role === "EMPLOYEE" ? "Avaliar liderança" : "Avaliações" },
-      { id: "surveys", label: "Pesquisas" }, { id: "checklists", label: "Checklists" }, { id: "development", label: role === "LEADER" ? "PDI da equipe" : "Meu PDI" },
+      { id: "surveys", label: "Pesquisas" },
+      ...(role === "LEADER" ? [{ id: "checklists" as const, label: "Checklists" }] : []),
+      { id: "development", label: role === "LEADER" ? "PDI da equipe" : "Meu PDI" },
       ...(role === "LEADER" ? [{ id: "promotions" as const, label: "Indicações de promoção" }] : []),
     ];
 
   const content = section === "overview"
     ? <Overview data={data} user={user} execute={execute} onNavigate={setSection} />
     : section === "team"
-      ? (selectedMemberId && role === "ADMIN"
+      ? role === "EMPLOYEE"
+        ? <Overview data={data} user={user} execute={execute} onNavigate={setSection}/>
+        : selectedMemberId && role === "ADMIN"
         ? <DevelopmentProfilePage key={selectedMemberId} data={data} employee={data.members.find((person) => person.uid === selectedMemberId)} execute={execute} onBack={() => setSelectedMemberId("")} />
         : selectedMemberId && role === "LEADER"
           ? <LeaderMonthlyNotesPage data={data} employeeId={selectedMemberId} onBack={() => setSelectedMemberId("")} />
-          : <TeamPage data={data} user={user} execute={execute} onOpenProfile={(employeeId) => setSelectedMemberId(employeeId)} />)
+          : <TeamPage data={data} user={user} execute={execute} onOpenProfile={(employeeId) => setSelectedMemberId(employeeId)} />
       : section === "evaluations"
         ? <EvaluationsPage data={data} user={user} refresh={refresh} execute={execute} />
         : section === "ranking"
@@ -277,7 +282,9 @@ export function Workspace({
         : section === "surveys"
           ? <SurveysPage data={data} execute={execute}/>
         : section === "checklists"
-            ? <ChecklistsPage data={data} user={user} execute={execute} />
+            ? role === "EMPLOYEE"
+              ? <Overview data={data} user={user} execute={execute} onNavigate={setSection}/>
+              : <ChecklistsPage data={data} user={user} execute={execute} />
             : section === "development"
               ? role === "LEADER"
                 ? <LeaderDevelopmentPage data={data} />
@@ -365,10 +372,10 @@ function Overview({ data, user, execute, onNavigate }: { data: WorkspaceData; us
   const [visibleEvaluationCount, setVisibleEvaluationCount] = useState(6);
   const visibleEvaluations = completed.slice(0, visibleEvaluationCount);
   const pendingEvaluationCount = getPendingEvaluationCount(data);
-  const pendingChecklistCount = getPendingChecklistCount(data, user.uid);
-  const openCycle = data.cycles.find(isCycleAvailable);
   const isAdmin = data.member.role === "ADMIN";
   const isLeader = data.member.role === "LEADER";
+  const pendingChecklistCount = isLeader ? getPendingChecklistCount(data, user.uid) : 0;
+  const openCycle = data.cycles.find(isCycleAvailable);
   return <>
     <PageHeading title={`Olá, ${data.member.name.split(" ")[0]}`} subtitle={isAdmin ? "Acompanhe a configuração e os resultados da empresa." : "Veja o que precisa da sua atenção e acompanhe suas avaliações."}/>
     {isAdmin && <>
@@ -383,13 +390,13 @@ function Overview({ data, user, execute, onNavigate }: { data: WorkspaceData; us
     {!isAdmin && <>
       <MemberAttention role={data.member.role} pendingEvaluations={pendingEvaluationCount} pendingChecklists={pendingChecklistCount} onNavigate={onNavigate}/>
       <dl className="overview-summary">
-        <div><dt>{isLeader ? "Pessoas na equipe" : "Lideranças da equipe"}</dt><dd>{String(data.members.length)}</dd><small>Conforme suas equipes</small></div>
+        {isLeader && <div><dt>Pessoas na equipe</dt><dd>{String(data.members.length)}</dd><small>Conforme suas equipes</small></div>}
         <div><dt>Avaliações pendentes</dt><dd>{String(pendingEvaluationCount)}</dd><small>{pendingEvaluationCount ? "Aguardando sua resposta" : "Nenhuma resposta pendente"}</small></div>
-        <div><dt>Checklists pendentes</dt><dd>{String(pendingChecklistCount)}</dd><small>{pendingChecklistCount ? "Atribuídos a você" : "Tudo em dia"}</small></div>
+        {isLeader && <div><dt>Checklists pendentes</dt><dd>{String(pendingChecklistCount)}</dd><small>{pendingChecklistCount ? "Atribuídos a você" : "Tudo em dia"}</small></div>}
         <div><dt>Ciclo aberto</dt><dd>{openCycle?.name ?? "—"}</dd><small>{openCycle ? "Avaliações disponíveis" : "Aguarde a administração"}</small></div>
       </dl>
     </>}
-    {!isAdmin && <ChecklistHomeSection data={data} user={user} execute={execute} onNavigate={onNavigate}/>}
+    {isLeader && <ChecklistHomeSection data={data} user={user} execute={execute} onNavigate={onNavigate}/>}
     {isAdmin ? <AdminSetupSteps data={data} user={user} onNavigate={onNavigate}/> : null}
     <div className="overview-recent">
       <section className="live-panel">
@@ -430,15 +437,15 @@ function AdminAttention({ data, onNavigate }: { data: WorkspaceData; onNavigate:
 function MemberAttention({ role, pendingEvaluations, pendingChecklists, onNavigate }: { role: FirebaseRole; pendingEvaluations: number; pendingChecklists: number; onNavigate: (section: Section) => void }) {
   const items: AttentionItem[] = [];
   if (pendingEvaluations > 0) items.push({ key: "evaluations", tone: "alert", title: `${pendingEvaluations} ${plural(pendingEvaluations, "avaliação pendente", "avaliações pendentes")}`, text: role === "EMPLOYEE" ? "Responda a avaliação da sua liderança no ciclo aberto." : "Responda às avaliações da sua equipe no ciclo aberto.", section: "evaluations" });
-  if (pendingChecklists > 0) items.push({ key: "checklists", tone: "alert", title: `${pendingChecklists} ${plural(pendingChecklists, "checklist pendente", "checklists pendentes")}`, text: "Atualize as tarefas atribuídas a você.", section: "checklists" });
-  return <AttentionPanel items={items} clearText="Tudo em dia: nenhuma avaliação ou checklist aguardando você." onNavigate={onNavigate}/>;
+  if (role === "LEADER" && pendingChecklists > 0) items.push({ key: "checklists", tone: "alert", title: `${pendingChecklists} ${plural(pendingChecklists, "checklist pendente", "checklists pendentes")}`, text: "Atualize as tarefas atribuídas a você.", section: "checklists" });
+  return <AttentionPanel items={items} clearText={role === "LEADER" ? "Tudo em dia: nenhuma avaliação ou checklist aguardando você." : "Tudo em dia: nenhuma avaliação aguardando você."} onNavigate={onNavigate}/>;
 }
 
 function AdminSetupSteps({ data, user, onNavigate }: { data: WorkspaceData; user: User; onNavigate: (section: Section) => void }) {
   const steps: Array<{ key: string; done: boolean; title: string; text: string; section: Section }> = [
     { key: "team", done: data.members.some((member) => member.status === "ACTIVE" && member.uid !== user.uid), title: "Convide sua equipe", text: "Cadastre e-mails e envie o código da empresa.", section: "team" },
     { key: "structure", done: data.departments.length > 0 && data.teams.length > 0 && data.criteria.length > 0, title: "Configure setores e critérios", text: "Adapte o sistema à organização.", section: "cycles" },
-    { key: "checklists", done: data.templates.length > 0 || data.assignments.length > 0, title: "Crie e atribua checklists", text: "As tarefas ficam salvas para cada pessoa.", section: "checklists" },
+    { key: "checklists", done: data.templates.length > 0 || data.assignments.length > 0, title: "Prepare checklists para os líderes", text: "Somente líderes recebem e realizam checklists.", section: "checklists" },
   ];
   const remaining = steps.filter((step) => !step.done);
   if (!remaining.length) return null;
@@ -475,7 +482,6 @@ function ChecklistHomeSection({ data, user, execute, onNavigate }: { data: Works
           data={data}
           user={user}
           execute={execute}
-          admin={false}
           compact
         />)}
         {pending.length > visibleAssignments.length && <button type="button" className="checklist-home-more" onClick={() => onNavigate("checklists")}>
@@ -489,7 +495,7 @@ function ChecklistHomeSection({ data, user, execute, onNavigate }: { data: Works
         : <EmptyState title="Nenhum checklist pendente" text="Quando receber uma atribuição, ela aparecerá aqui para você preencher."/>}
     {expired.length > 0 && <div className="checklist-home-expired">
       <div className="checklist-assignment-section-heading"><h2>Expirados</h2><span>{expired.length}</span></div>
-      <div className="checklist-home-list">{expired.slice(0, 3).map((assignment) => <AssignmentCard key={assignment.id} assignment={assignment} data={data} user={user} execute={execute} admin={false} compact/>)}</div>
+      <div className="checklist-home-list">{expired.slice(0, 3).map((assignment) => <AssignmentCard key={assignment.id} assignment={assignment} data={data} user={user} execute={execute} compact/>)}</div>
       {expired.length > 3 && <button type="button" className="checklist-home-more" onClick={() => onNavigate("checklists")}>Ver mais {expired.length - 3} expirados</button>}
     </div>}
     {completed.length > 0 && <p className="checklist-home-completed">{completed.length} {completed.length === 1 ? "checklist concluído" : "checklists concluídos"}</p>}
@@ -573,6 +579,10 @@ function TeamPage({ data, user, execute, onOpenProfile }: { data: WorkspaceData;
   const [roleFilter, setRoleFilter] = useState<"" | FirebaseRole>("");
   const [statusFilter, setStatusFilter] = useState<"" | "ACTIVE" | "INACTIVE">("");
   const jobTitles = [...new Set(allPeople.map((member) => member.positionTitle?.trim()).filter((title): title is string => Boolean(title)))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  const positionOptions = [...PROMOTION_CAREER_PATH];
+  for (const title of jobTitles) {
+    if (!getPromotionCareerProgress(title).currentPosition && !positionOptions.includes(title)) positionOptions.push(title);
+  }
   const term = search.trim().toLocaleLowerCase("pt-BR");
   const people = allPeople.filter((member) => {
     if (roleFilter && member.role !== roleFilter) return false;
@@ -584,7 +594,7 @@ function TeamPage({ data, user, execute, onOpenProfile }: { data: WorkspaceData;
   });
   const hasFilters = Boolean(term || roleFilter || statusFilter);
   return <>
-    <PageHeading title={admin ? "Pessoas e equipes" : "Minha equipe"} subtitle={admin ? "Ajuste funções, equipes e acesso das pessoas." : "Pessoas das equipes que você compartilha."}/>
+    <PageHeading title={admin ? "Pessoas e equipes" : "Minha equipe"} subtitle={admin ? "Ajuste funções, equipes e acesso das pessoas." : "Pessoas das equipes que você lidera."}/>
     <section className="live-panel">
       <div className="live-panel-heading"><div><h2>{hasFilters ? `${people.length} de ${allPeople.length} ${allPeople.length === 1 ? "pessoa" : "pessoas"}` : `${allPeople.length} ${allPeople.length === 1 ? "pessoa" : "pessoas"}`}</h2></div></div>
       <div className="filter-bar" role="search">
@@ -593,18 +603,21 @@ function TeamPage({ data, user, execute, onOpenProfile }: { data: WorkspaceData;
         {admin && <label className="filter-field">Status<select className="filter-input" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as "" | "ACTIVE" | "INACTIVE")}><option value="">Todos os status</option><option value="ACTIVE">Ativa</option><option value="INACTIVE">Inativa</option></select></label>}
         {hasFilters && <button type="button" className="ranking-filter-reset" onClick={() => { setSearch(""); setRoleFilter(""); setStatusFilter(""); }}>Limpar filtros</button>}
       </div>
-      {people.length ? <div className="live-table-wrap"><table className="live-table member-table"><thead><tr><th>Pessoa</th><th>Cargo atual</th><th>Perfil</th><th>Setor / equipe(s)</th><th>Status</th>{admin && <th>Ação</th>}{!admin && data.member.role === "LEADER" && <th>PDI</th>}</tr></thead><tbody>{people.map((member) => <MemberRow key={member.uid} member={member} teams={data.teams} departments={data.departments} jobTitles={jobTitles} editable={admin && member.uid !== user.uid} onOpenProfile={(admin || (data.member.role === "LEADER" && member.role === "EMPLOYEE")) ? () => onOpenProfile(member.uid) : undefined} onSave={(changes) => execute(() => updateMember(data.company.id ?? "", member, changes), "Perfil atualizado.")} onRemove={admin && member.uid !== user.uid ? () => execute(() => removeMember(data.company.id ?? "", member.uid, member.teamIds), "Pessoa removida da empresa.") : undefined}/>)}</tbody></table></div> : hasFilters ? <EmptyState title="Nenhuma pessoa encontrada" text="Ajuste a busca ou os filtros para ver outras pessoas."/> : <EmptyState title="A equipe ainda está vazia" text={admin ? "As pessoas que se cadastrarem na empresa aparecerão aqui para você definir função e equipes." : "A administração ainda não adicionou pessoas às suas equipes."}/>}
+      {people.length ? <div className="live-table-wrap"><table className="live-table member-table"><thead><tr><th>Pessoa</th><th>Cargo atual</th><th>Perfil</th><th>Setor / equipe(s)</th><th>Status</th>{admin && <th>Ação</th>}{!admin && data.member.role === "LEADER" && <th>PDI</th>}</tr></thead><tbody>{people.map((member) => <MemberRow key={member.uid} member={member} teams={data.teams} departments={data.departments} positionOptions={positionOptions} editable={admin && member.uid !== user.uid} onOpenProfile={(admin || (data.member.role === "LEADER" && member.role === "EMPLOYEE")) ? () => onOpenProfile(member.uid) : undefined} onSave={(changes) => execute(() => updateMember(data.company.id ?? "", member, changes), "Perfil atualizado.")} onRemove={admin && member.uid !== user.uid ? () => execute(() => removeMember(data.company.id ?? "", member.uid, member.teamIds), "Pessoa removida da empresa.") : undefined}/>)}</tbody></table></div> : hasFilters ? <EmptyState title="Nenhuma pessoa encontrada" text="Ajuste a busca ou os filtros para ver outras pessoas."/> : <EmptyState title="A equipe ainda está vazia" text={admin ? "As pessoas que se cadastrarem na empresa aparecerão aqui para você definir função e equipes." : "A administração ainda não adicionou pessoas às suas equipes."}/>}
     </section>
   </>;
 }
 
-function MemberRow({ member, teams, departments, jobTitles, editable, onOpenProfile, onSave, onRemove }: { member: DocumentWithId<CompanyMember>; teams: WorkspaceData["teams"]; departments: WorkspaceData["departments"]; jobTitles: string[]; editable: boolean; onOpenProfile?: () => void; onSave: (changes: Partial<Pick<CompanyMember, "role" | "status" | "teamIds" | "positionTitle">>) => Promise<boolean>; onRemove?: () => Promise<boolean> }) {
+function MemberRow({ member, teams, departments, positionOptions, editable, onOpenProfile, onSave, onRemove }: { member: DocumentWithId<CompanyMember>; teams: WorkspaceData["teams"]; departments: WorkspaceData["departments"]; positionOptions: string[]; editable: boolean; onOpenProfile?: () => void; onSave: (changes: Partial<Pick<CompanyMember, "role" | "status" | "teamIds" | "positionTitle">>) => Promise<boolean>; onRemove?: () => Promise<boolean> }) {
   const [role, setRole] = useState(member.role);
   const [status, setStatus] = useState(member.status);
   const [teamIds, setTeamIds] = useState(member.teamIds);
   const [positionTitle, setPositionTitle] = useState(member.positionTitle ?? "");
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
+  const selectedPosition = positionOptions.find((title) => title === positionTitle)
+    ?? getPromotionCareerProgress(positionTitle).currentPosition
+    ?? "__custom_position__";
   const changed = role !== member.role || status !== member.status || teamIds.join("|") !== member.teamIds.join("|") || positionTitle.trim() !== (member.positionTitle ?? "");
   const teamLabel = member.teamIds.map((id) => { const team = teams.find((item) => item.id === id); const department = team && departments.find((item) => item.id === team.departmentId); return team ? `${department?.name ?? "Setor"} / ${team.name}` : id; }).join(", ") || "Sem equipe";
   const cancelEditing = () => { setRole(member.role); setStatus(member.status); setTeamIds(member.teamIds); setPositionTitle(member.positionTitle ?? ""); setEditing(false); };
@@ -623,7 +636,11 @@ function MemberRow({ member, teams, departments, jobTitles, editable, onOpenProf
     </tr>
     {editable && editing && <tr className="member-edit-row" id={editId}><td colSpan={6}>
       <div className="member-edit">
-        <label>Cargo atual<input className="table-select current-position-input" list={"position-title-options-" + member.uid} aria-label={"Cargo atual de " + member.name} maxLength={100} placeholder="Ex.: Analista" value={positionTitle} onChange={(event) => setPositionTitle(event.target.value)}/><datalist id={"position-title-options-" + member.uid}>{jobTitles.map((title) => <option key={title} value={title}/>)}</datalist></label>
+        <label>Cargo atual<select className="table-select" aria-label={"Cargo atual de " + member.name} value={selectedPosition} onChange={(event) => setPositionTitle(event.target.value === "__custom_position__" ? "" : event.target.value)}>
+          {positionOptions.map((title) => <option key={title} value={title}>{title}</option>)}
+          <option value="__custom_position__">Outro cargo (digitar)</option>
+        </select></label>
+        {selectedPosition === "__custom_position__" && <label>Informe o cargo atual<input className="table-select current-position-input" aria-label={"Informe o cargo atual de " + member.name} maxLength={100} placeholder="Digite o cargo" value={positionTitle} onChange={(event) => setPositionTitle(event.target.value)}/></label>}
         <label>Perfil<select className="table-select" value={role} onChange={(event) => setRole(event.target.value as FirebaseRole)}><option value="ADMIN">Administradora</option><option value="LEADER">Líder</option><option value="EMPLOYEE">Colaborador</option></select></label>
         <label>Status<select className="table-select" value={status} onChange={(event) => setStatus(event.target.value as "ACTIVE" | "INACTIVE")}><option value="ACTIVE">Ativa</option><option value="INACTIVE">Inativa</option></select></label>
         <div className="member-edit-teams"><span>Setor e equipes</span><TeamAssignmentPicker teams={teams} departments={departments} selectedTeamIds={teamIds} onChange={setTeamIds}/></div>
@@ -2163,7 +2180,7 @@ function SimpleAddForm({ value, setValue, placeholder, button, onSubmit }: { val
 function ChecklistsPage({ data, user, execute }: { data: WorkspaceData; user: User; execute: (operation: () => Promise<unknown>, message: string) => Promise<boolean> }) {
   if (data.member.role === "ADMIN") return <ChecklistAdmin data={data} user={user} execute={execute}/>;
   if (data.member.role === "LEADER") return <ChecklistLeader data={data} user={user} execute={execute}/>;
-  return <ChecklistAssignments data={data} user={user} execute={execute}/>;
+  return <EmptyState title="Checklists disponíveis somente para líderes" text="Colaboradores não recebem nem realizam checklists." />;
 }
 
 function ChecklistLeader({ data, user, execute }: { data: WorkspaceData; user: User; execute: (operation: () => Promise<unknown>, message: string) => Promise<boolean> }) {
@@ -2178,28 +2195,19 @@ function ChecklistLeader({ data, user, execute }: { data: WorkspaceData; user: U
   const [selectedTeamIds, setSelectedTeamIds] = useState<string[]>([]);
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [modelMode, setModelMode] = useState<"EXISTING" | "NEW">("EXISTING");
-  const [assignmentScope, setAssignmentScope] = useState<"DEPARTMENT" | "PEOPLE">("DEPARTMENT");
-  const [selectedPersonIds, setSelectedPersonIds] = useState<string[]>([]);
   const [dueAt, setDueAt] = useState("");
   const [publishOn, setPublishOn] = useState<"TODAY" | "TOMORROW">("TODAY");
   const [modelSearch, setModelSearch] = useState("");
-  const activeTemplates = data.templates.filter((item) => item.active);
+  const activeTemplates = data.templates.filter((item) => item.active && item.responsible === "LEADER");
   const leaderTeamIds = data.member.teamIds ?? [];
   const leaderTeams = data.teams.filter((team) => team.active && leaderTeamIds.includes(team.id));
-  const membersForAssignment = data.members.filter((member) => member.status === "ACTIVE" && member.role === "EMPLOYEE");
   const selectedTemplate = activeTemplates.find((item) => item.id === templateId);
   const templateTeamIds = selectedTemplate
     ? new Set(selectedTemplate.teamIds?.length
       ? selectedTemplate.teamIds.filter((teamId) => leaderTeamIds.includes(teamId))
       : data.teams.filter((team) => team.active && team.departmentId === selectedTemplate.departmentId && leaderTeamIds.includes(team.id)).map((team) => team.id))
     : new Set<string>();
-  const eligibleMembers = selectedTemplate
-    ? membersForAssignment.filter((member) =>
-      member.teamIds.some((teamId) => templateTeamIds.has(teamId)))
-    : [];
-  const assignedMemberIds = assignmentScope === "DEPARTMENT"
-    ? eligibleMembers.map((member) => member.uid)
-    : selectedPersonIds.filter((uid) => eligibleMembers.some((member) => member.uid === uid));
+  const assignedMemberIds = selectedTemplate && templateTeamIds.size ? [user.uid] : [];
   const frequencyNames: Record<ChecklistTemplateDocument["frequency"], string> = {
     DAILY: "Diária", WEEKLY: "Semanal", MONTHLY: "Mensal", CUSTOM: "Personalizada",
   };
@@ -2208,14 +2216,11 @@ function ChecklistLeader({ data, user, execute }: { data: WorkspaceData; user: U
   };
   const changeTemplate = (nextTemplateId: string) => {
     setTemplateId(nextTemplateId);
-    setSelectedPersonIds([]);
-    setAssignmentScope("DEPARTMENT");
     setDueAt("");
   };
-  const stepLabels = ["Escolher modelo", "Definir público", "Revisar e atribuir"];
+  const stepLabels = ["Escolher modelo", "Definir publicação", "Revisar e publicar"];
   const modelTerm = modelSearch.trim().toLocaleLowerCase("pt-BR");
   const visibleModels = data.templates.filter((item) => !modelTerm || item.name.toLocaleLowerCase("pt-BR").includes(modelTerm));
-  const selectedPeople = eligibleMembers.filter((member) => assignedMemberIds.includes(member.uid));
   const publicationDate = getChecklistPublicationDate(publishOn);
   const assignmentDueAt = selectedTemplate
     ? selectedTemplate.frequency === "CUSTOM"
@@ -2237,13 +2242,13 @@ function ChecklistLeader({ data, user, execute }: { data: WorkspaceData; user: U
         scheduleEnabled,
         publishWeekday,
         publishDayOfMonth,
-        responsible: "EMPLOYEE",
+        responsible: "LEADER",
         items: cleanItems,
         createdById: user.uid,
         teamIds: selectedTeamIds,
       });
       savedTemplateId = created.id;
-    }, "Modelo salvo. Agora escolha quem receberá o checklist.");
+    }, "Modelo salvo. Agora programe o checklist para você.");
 
     if (ok) {
       setName("");
@@ -2269,13 +2274,11 @@ function ChecklistLeader({ data, user, execute }: { data: WorkspaceData; user: U
       dueAt,
       publishOn,
     }), publishOn === "TOMORROW"
-      ? `Checklist agendado para publicação em ${formatDate(publicationDate)} para ${assignedMemberIds.length} ${plural(assignedMemberIds.length, "pessoa", "pessoas")}.`
-      : `Checklist publicado e atribuído a ${assignedMemberIds.length} ${plural(assignedMemberIds.length, "pessoa", "pessoas")}.`);
+      ? `Checklist agendado para você em ${formatDate(publicationDate)}.`
+      : "Checklist publicado e atribuído a você.");
 
     if (ok) {
       setTemplateId("");
-      setSelectedPersonIds([]);
-      setAssignmentScope("DEPARTMENT");
       setDueAt("");
       setPublishOn("TODAY");
       setStep(1);
@@ -2315,7 +2318,7 @@ function ChecklistLeader({ data, user, execute }: { data: WorkspaceData; user: U
               <b>{selectedTemplate.items.length} {plural(selectedTemplate.items.length, "tarefa", "tarefas")}</b>
               <span>{(selectedTemplate.teamIds ?? []).map((teamId) => data.teams.find((team) => team.id === teamId)?.name).filter(Boolean).join(", ") || data.departments.find((department) => department.id === selectedTemplate.departmentId)?.name || "Equipe"} · {frequencyNames[selectedTemplate.frequency]}</span>
             </div>}
-            <button type="button" className="button button-primary" disabled={!selectedTemplate} onClick={() => setStep(2)}>Continuar para o público</button>
+            <button type="button" className="button button-primary" disabled={!selectedTemplate} onClick={() => setStep(2)}>Continuar para publicação</button>
           </> : <p className="subtle-note">Ainda não há modelos ativos. Crie um modelo para continuar.</p>}
         </div> : <form className="stack-form admin-checklist-step-body" onSubmit={saveNewTemplate}>
           <label>Nome do checklist<input required value={name} onChange={(event) => setName(event.target.value)} placeholder="Ex.: Abertura da loja"/></label>
@@ -2334,7 +2337,7 @@ function ChecklistLeader({ data, user, execute }: { data: WorkspaceData; user: U
               setFrequency(nextFrequency);
               if (nextFrequency === "CUSTOM") setScheduleEnabled(false);
             }}><option value="DAILY">Diária</option><option value="WEEKLY">Semanal</option><option value="MONTHLY">Mensal</option><option value="CUSTOM">Personalizada</option></select></label>
-            <p className="checklist-leader-audience">Destinatários: colaboradores ativos das equipes selecionadas.</p>
+            <p className="checklist-leader-audience">Responsável: você, como líder.</p>
           </div>
           <ChecklistScheduleControls
             frequency={frequency}
@@ -2360,27 +2363,8 @@ function ChecklistLeader({ data, user, execute }: { data: WorkspaceData; user: U
       </div>}
 
       {step === 2 && selectedTemplate && <div className="admin-checklist-step">
-        <div className="live-panel-heading"><div><span className="eyebrow">Etapa 2 de 3</span><h2>Quem receberá?</h2></div></div>
-        <div className="checklist-selected-summary"><b>{selectedTemplate.name}</b><span>{selectedTemplate.items.length} {plural(selectedTemplate.items.length, "tarefa", "tarefas")} · {(selectedTemplate.teamIds ?? []).map((teamId) => data.teams.find((team) => team.id === teamId)?.name).filter(Boolean).join(", ") || data.departments.find((department) => department.id === selectedTemplate.departmentId)?.name || "Equipe"}</span></div>
-        <fieldset className="checklist-assignment-scope">
-          <legend>Escolha o público</legend>
-          <label className={`checklist-scope-option ${assignmentScope === "DEPARTMENT" ? "selected" : ""}`}>
-            <input type="radio" name="checklist-scope" value="DEPARTMENT" checked={assignmentScope === "DEPARTMENT"} onChange={() => setAssignmentScope("DEPARTMENT")}/>
-            <span><b>Todas as pessoas das equipes</b><small>{(selectedTemplate.teamIds ?? []).map((teamId) => data.teams.find((team) => team.id === teamId)?.name).filter(Boolean).join(", ") || "Equipes vinculadas ao modelo"} · {eligibleMembers.length} {plural(eligibleMembers.length, "pessoa elegível", "pessoas elegíveis")}</small></span>
-          </label>
-          <label className={`checklist-scope-option ${assignmentScope === "PEOPLE" ? "selected" : ""}`}>
-            <input type="radio" name="checklist-scope" value="PEOPLE" checked={assignmentScope === "PEOPLE"} onChange={() => setAssignmentScope("PEOPLE")}/>
-            <span><b>Escolher pessoas</b><small>Selecione uma ou mais pessoas elegíveis</small></span>
-          </label>
-        </fieldset>
-        {assignmentScope === "PEOPLE" && <div className="checklist-recipient-list" aria-label="Pessoas que receberão o checklist">
-          {eligibleMembers.map((member) => <label key={member.uid} className="checklist-recipient">
-            <input type="checkbox" checked={selectedPersonIds.includes(member.uid)} onChange={(event) => setSelectedPersonIds((current) => event.target.checked ? [...current, member.uid] : current.filter((uid) => uid !== member.uid))}/>
-            <span><b>{member.name}</b><small>{roleNames[member.role]}</small></span>
-          </label>)}
-          {!eligibleMembers.length && <p className="empty-inline">Não há pessoas elegíveis neste setor.</p>}
-        </div>}
-        {eligibleMembers.length === 0 && <p className="subtle-note">Não há colaboradores ativos nas equipes deste modelo. Peça à administradora para atualizar as associações em Pessoas e equipes.</p>}
+        <div className="live-panel-heading"><div><span className="eyebrow">Etapa 2 de 3</span><h2>Defina a publicação</h2></div></div>
+        <div className="checklist-selected-summary"><b>{selectedTemplate.name}</b><span>{selectedTemplate.items.length} {plural(selectedTemplate.items.length, "tarefa", "tarefas")} · Responsável: {data.member.name} (líder)</span></div>
         <ChecklistPublicationControls value={publishOn} onChange={setPublishOn}/>
         {selectedTemplate.frequency === "CUSTOM"
           ? <label className="admin-checklist-deadline">Prazo de conclusão<input required type="date" min={publicationDate} value={dueAt} onChange={(event) => setDueAt(event.target.value)}/></label>
@@ -2395,23 +2379,15 @@ function ChecklistLeader({ data, user, execute }: { data: WorkspaceData; user: U
         <div className="live-panel-heading"><div><span className="eyebrow">Etapa 3 de 3</span><h2>Revise antes de atribuir</h2></div></div>
         <div className="admin-checklist-review">
           <div><small>Checklist</small><b>{selectedTemplate.name}</b><span>{selectedTemplate.items.length} {plural(selectedTemplate.items.length, "tarefa", "tarefas")} · {frequencyNames[selectedTemplate.frequency]}</span></div>
-          <div><small>Destinatários</small><b>{assignedMemberIds.length} {plural(assignedMemberIds.length, "pessoa", "pessoas")}</b><span>{assignmentScope === "DEPARTMENT" ? "Todas as pessoas elegíveis das equipes" : "Pessoas selecionadas"}</span></div>
+          <div><small>Responsável</small><b>{data.member.name}</b><span>Líder · você realizará este checklist</span></div>
           <div><small>Publicação e prazo</small><b>{formatDate(publicationDate)}</b><span>{selectedTemplate.frequency === "CUSTOM" ? `Prazo ${assignmentDueAt ? formatDate(assignmentDueAt) : "não informado"}` : `Vence ${assignmentDueAt ? formatDate(assignmentDueAt) : "—"}`}</span></div>
         </div>
-        <div className="admin-checklist-review-people">
-          <b>Quem receberá</b>
-          {selectedPeople.length <= 5
-            ? <p>{selectedPeople.map((member) => member.name).join(", ")}</p>
-            : <p>{selectedPeople.slice(0, 5).map((member) => member.name).join(", ")} e mais {selectedPeople.length - 5} {plural(selectedPeople.length - 5, "pessoa", "pessoas")}</p>}
-        </div>
         <div className="admin-checklist-actions">
-          <button type="button" className="button button-outline" onClick={() => setStep(2)}>Editar público e prazo</button>
-          <button type="submit" className="button button-primary" disabled={!assignedMemberIds.length || !assignmentDueAt}>{publishOn === "TOMORROW" ? "Agendar publicação" : "Publicar e atribuir agora"}</button>
+          <button type="button" className="button button-outline" onClick={() => setStep(2)}>Editar publicação</button>
+          <button type="submit" className="button button-primary" disabled={!assignedMemberIds.length || !assignmentDueAt}>{publishOn === "TOMORROW" ? "Agendar checklist" : "Publicar checklist"}</button>
         </div>
       </form>}
     </section>
-
-    <LeaderChecklistProgress data={data} user={user}/>
 
     <section className="live-panel checklist-models-panel">
       <div className="checklist-models-heading">
@@ -2441,7 +2417,6 @@ function ChecklistLeader({ data, user, execute }: { data: WorkspaceData; user: U
           onDeleted={(deletedId) => {
             if (templateId === deletedId) {
               setTemplateId("");
-              setSelectedPersonIds([]);
               setDueAt("");
               setStep(1);
             }
@@ -2450,71 +2425,19 @@ function ChecklistLeader({ data, user, execute }: { data: WorkspaceData; user: U
         )}{!data.templates.length && <p className="empty-inline">Seus modelos salvos aparecerão aqui.</p>}{data.templates.length > 0 && !visibleModels.length && <p className="empty-inline">Nenhum modelo corresponde à busca.</p>}</div>
       </div>
     </section>
-    <section className="live-panel"><div className="live-panel-heading"><div><h2>Checklists atribuídos a você</h2></div></div><AssignmentList data={{ ...data, assignments: data.assignments.filter((assignment) => assignment.assignedToId === user.uid) }} user={user} execute={execute}/></section>
+    <section className="live-panel"><div className="live-panel-heading"><div><h2>Meus checklists</h2></div></div><AssignmentList data={data} user={user} execute={execute}/></section>
   </>;
-}
-
-function LeaderChecklistProgress({ data, user }: { data: WorkspaceData; user: User }) {
-  const teamAssignments = data.assignments.filter((assignment) => assignment.assignedToId !== user.uid);
-  if (!teamAssignments.length) return <section className="live-panel"><div className="live-panel-heading"><div><h2>Progresso da equipe</h2></div></div><EmptyState title="Ainda não há checklists para a equipe" text="As atribuições feitas para colaboradores das suas equipes aparecerão aqui."/></section>;
-
-  const grouped = new Map<string, {
-    name: string;
-    dueAt?: string;
-    people: Map<string, { name: string; assignments: Array<{ completed: boolean; overdue: boolean }> }>;
-  }>();
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const todayString = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-
-  for (const assignment of teamAssignments) {
-    const groupKey = `${assignment.templateId}:${assignment.dueAt ?? ""}:${assignment.name}`;
-    const group = grouped.get(groupKey) ?? { name: assignment.name, dueAt: assignment.dueAt, people: new Map() };
-    const person = data.members.find((member) => member.uid === assignment.assignedToId);
-    const progress = data.results[assignment.id] ?? [];
-    const completed = isChecklistCompleted(assignment, progress);
-    const personState = group.people.get(assignment.assignedToId) ?? {
-      name: person?.name ?? "Pessoa",
-      assignments: [],
-    };
-    personState.assignments.push({ completed, overdue: !completed && Boolean(assignment.dueAt && assignment.dueAt < todayString) });
-    group.people.set(assignment.assignedToId, personState);
-    grouped.set(groupKey, group);
-  }
-
-  return <section className="live-panel admin-checklist-progress">
-    <div className="live-panel-heading"><div><h2>Progresso da equipe</h2></div></div>
-    <div className="admin-progress-groups">{[...grouped.entries()].map(([key, group]) => {
-      const people = [...group.people.values()];
-      const completed = people.filter((person) => person.assignments.every((assignment) => assignment.completed));
-      const pending = people.filter((person) => person.assignments.some((assignment) => !assignment.completed));
-      const overdueCount = pending.filter((person) => person.assignments.some((assignment) => assignment.overdue)).length;
-      const percent = people.length ? Math.round(completed.length / people.length * 100) : 0;
-      return <article className="admin-progress-group" key={key}>
-        <div className="admin-progress-group-heading"><div><h3>{group.name}</h3><small>{group.dueAt ? `Prazo ${formatDate(group.dueAt)}` : "Sem prazo"}</small></div><b>{completed.length} de {people.length} {plural(people.length, "pessoa", "pessoas")}</b></div>
-        <div className="assignment-progress-track" role="progressbar" aria-label={`Conclusão da equipe no checklist ${group.name}`} aria-valuemin={0} aria-valuemax={people.length} aria-valuenow={completed.length}><span style={{ width: `${percent}%` }}/></div>
-        <div className="admin-progress-group-footer">
-          <span>{pending.length} {pending.length === 1 ? "pendente" : "pendentes"}{overdueCount ? ` · ${overdueCount} expirados` : ""}</span>
-          {pending.length > 0 && <details className="admin-progress-pending">
-            <summary>Ver pendências ({pending.length})</summary>
-            <ul>{pending.map((person) => <li key={person.name}><b>{person.name}</b>{person.assignments.some((assignment) => assignment.overdue) && <small>Expirado</small>}</li>)}</ul>
-          </details>}
-        </div>
-      </article>;
-    })}</div>
-  </section>;
 }
 
 function AdminChecklistAssignmentForm({ data, user, execute }: { data: WorkspaceData; user: User; execute: (operation: () => Promise<unknown>, message: string) => Promise<boolean> }) {
   const [templateId, setTemplateId] = useState("");
-  const [targetRole, setTargetRole] = useState<"LEADER" | "EMPLOYEE">("LEADER");
   const [assignToAll, setAssignToAll] = useState(true);
   const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
   const [dueAt, setDueAt] = useState("");
   const [publishOn, setPublishOn] = useState<"TODAY" | "TOMORROW">("TODAY");
   const publicationDate = getChecklistPublicationDate(publishOn);
-  const templates = data.templates.filter((template) => template.active);
-  const recipients = data.members.filter((member) => member.status === "ACTIVE" && member.role === targetRole);
+  const templates = data.templates.filter((template) => template.active && template.responsible === "LEADER");
+  const recipients = data.members.filter((member) => member.status === "ACTIVE" && member.role === "LEADER");
   const recipientIds = assignToAll
     ? recipients.map((member) => member.uid)
     : selectedMemberIds.filter((uid) => recipients.some((member) => member.uid === uid));
@@ -2533,8 +2456,8 @@ function AdminChecklistAssignmentForm({ data, user, execute }: { data: Workspace
       dueAt,
       publishOn,
     }), publishOn === "TOMORROW"
-      ? `Checklist agendado para publicação em ${formatDate(publicationDate)} para ${recipientIds.length} ${targetRole === "LEADER" ? "líder" : "colaborador"}${recipientIds.length === 1 ? "" : "es"}.`
-      : `Checklist publicado e atribuído a ${recipientIds.length} ${targetRole === "LEADER" ? "líder" : "colaborador"}${recipientIds.length === 1 ? "" : "es"}.`);
+      ? `Checklist agendado para publicação em ${formatDate(publicationDate)} para ${recipientIds.length} ${plural(recipientIds.length, "líder", "líderes")}.`
+      : `Checklist publicado e atribuído a ${recipientIds.length} ${plural(recipientIds.length, "líder", "líderes")}.`);
     if (saved) {
       setTemplateId("");
       setAssignToAll(true);
@@ -2546,16 +2469,13 @@ function AdminChecklistAssignmentForm({ data, user, execute }: { data: Workspace
 
   return <section className="live-panel admin-checklist-assign">
     <div className="live-panel-heading"><div><h2>Atribuir checklist à equipe</h2></div></div>
-    <p className="org-manager-help">Escolha um modelo e atribua-o aos líderes ou colaboradores ativos. Cada pessoa receberá sua própria cópia para preencher.</p>
+    <p className="org-manager-help">Escolha um modelo e atribua-o somente a líderes ativos. Colaboradores não recebem checklists.</p>
+    {data.templates.some((template) => template.active && template.responsible !== "LEADER") && <p className="subtle-note">Modelos antigos destinados a colaboradores precisam ser editados para Líder antes de serem atribuídos novamente.</p>}
     <form className="stack-form" onSubmit={assign}>
       <label>Modelo ativo<select required value={templateId} onChange={(event) => { setTemplateId(event.target.value); setDueAt(""); }}><option value="">Selecione um modelo</option>{templates.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}</select></label>
       {!templates.length && <p className="empty-inline">Ative ou crie um modelo antes de atribuir checklists.</p>}
       <div className="two-inputs">
-        <label>Destinatários<select value={targetRole} onChange={(event) => {
-          setTargetRole(event.target.value as "LEADER" | "EMPLOYEE");
-          setAssignToAll(true);
-          setSelectedMemberIds([]);
-        }}><option value="LEADER">Líderes</option><option value="EMPLOYEE">Colaboradores</option></select></label>
+        <p className="checklist-leader-audience">Destinatários: líderes ativos.</p>
         {selectedTemplate?.frequency === "CUSTOM"
           ? <label>Prazo<input required type="date" min={publicationDate} value={dueAt} onChange={(event) => setDueAt(event.target.value)}/></label>
           : <p className="checklist-deadline-hint">{selectedTemplate ? `Prazo calculado pela frequência ${selectedTemplate.frequency.toLowerCase()}: ${formatDate(calculateChecklistDueDate(selectedTemplate.frequency, publicationDate) ?? "")}.` : "O prazo será definido pelo modelo selecionado."}</p>}
@@ -2564,11 +2484,11 @@ function AdminChecklistAssignmentForm({ data, user, execute }: { data: Workspace
       <label className="admin-checklist-all-toggle"><input type="checkbox" checked={assignToAll} onChange={(event) => {
         setAssignToAll(event.target.checked);
         setSelectedMemberIds([]);
-      }}/><span><b>Atribuir a todas as pessoas ativas</b><small>{recipients.length} {targetRole === "LEADER" ? "líderes" : "colaboradores"} disponíveis</small></span></label>
+      }}/><span><b>Atribuir a todos os líderes ativos</b><small>{recipients.length} {plural(recipients.length, "líder disponível", "líderes disponíveis")}</small></span></label>
       {!assignToAll && <fieldset className="admin-checklist-member-picker">
         <legend>Escolha quem receberá</legend>
         {recipients.map((member) => <label key={member.uid}><input type="checkbox" checked={selectedMemberIds.includes(member.uid)} onChange={(event) => setSelectedMemberIds((current) => event.target.checked ? [...current, member.uid] : current.filter((id) => id !== member.uid))}/><span><b>{member.name.trim() || "Pessoa sem nome cadastrado"}</b><small>{member.email}</small></span></label>)}
-        {!recipients.length && <p className="empty-inline">Não há pessoas ativas com este perfil.</p>}
+        {!recipients.length && <p className="empty-inline">Não há líderes ativos disponíveis.</p>}
       </fieldset>}
       <button className="button button-primary" disabled={!selectedTemplate || !recipientIds.length || (selectedTemplate.frequency === "CUSTOM" && (!dueAt || dueAt < publicationDate))}>{publishOn === "TOMORROW" ? "Agendar publicação" : "Publicar e atribuir agora"}</button>
     </form>
@@ -2771,8 +2691,11 @@ function ChecklistTemplateRow({
           if (nextFrequency === "CUSTOM") setScheduleEnabled(false);
         }}><option value="DAILY">Diária</option><option value="WEEKLY">Semanal</option><option value="MONTHLY">Mensal</option><option value="CUSTOM">Personalizada</option></select></label>
         {canEditResponsibility
-          ? <label>Quem pode receber<select value={responsible} onChange={(event) => setResponsible(event.target.value as ChecklistTemplateDocument["responsible"])}><option value="EMPLOYEE">Colaborador</option><option value="LEADER">Líder</option><option value="UNASSIGNED">Qualquer pessoa</option></select></label>
-          : <p className="checklist-leader-audience">Destinatários: colaboradores ativos das equipes vinculadas.</p>}
+          ? <label>Quem realizará<select value={responsible} onChange={(event) => setResponsible(event.target.value as ChecklistTemplateDocument["responsible"])}>
+            {responsible !== "LEADER" && <option value={responsible} disabled>{responsibleNames[responsible]} · modelo antigo</option>}
+            <option value="LEADER">Líder</option>
+          </select></label>
+          : <p className="checklist-leader-audience">Responsável: líder que criou este modelo.</p>}
       </div>
       <ChecklistScheduleControls
         frequency={frequency}
@@ -2794,15 +2717,11 @@ function ChecklistTemplateRow({
       </div>
       <div className="checklist-template-actions">
         <button type="button" className="button button-outline button-small" onClick={() => setEditing(false)}>Cancelar</button>
-        <button type="submit" className="button button-primary button-small" disabled={!items.some((item) => item.trim()) || !teamIds.length}>Salvar alterações</button>
+        <button type="submit" className="button button-primary button-small" disabled={!items.some((item) => item.trim()) || !teamIds.length || responsible !== "LEADER"}>Salvar alterações</button>
       </div>
       </form>
     </div>}
   </div>;
-}
-
-function ChecklistAssignments({ data, user, execute }: { data: WorkspaceData; user: User; execute: (operation: () => Promise<unknown>, message: string) => Promise<boolean> }) {
-  return <><PageHeading title="Checklists" subtitle="Consulte tarefas e atualize seu progresso."/><section className="live-panel"><AssignmentList data={data} user={user} execute={execute}/></section></>;
 }
 
 function formatDate(date: string) {
@@ -2961,7 +2880,7 @@ function AssignmentList({ data, user, execute, admin = false }: { data: Workspac
   const renderSection = (title: string, items: typeof assignments, emptyText: string, expiredSection = false) => <section className={`checklist-assignment-section${expiredSection ? " checklist-assignment-section-expired" : ""}`}>
     <div className="checklist-assignment-section-heading"><h2>{title}</h2><span>{items.length}</span></div>
     {items.length
-      ? <div className="assignment-grid">{items.map((assignment) => <AssignmentCard key={assignment.id} assignment={assignment} data={data} user={user} execute={execute} admin={admin}/>)}</div>
+      ? <div className="assignment-grid">{items.map((assignment) => <AssignmentCard key={assignment.id} assignment={assignment} data={data} user={user} execute={execute}/>)}</div>
       : <p className="checklist-assignment-section-empty">{emptyText}</p>}
   </section>;
   return <div className="checklist-assignment-sections">
@@ -2981,18 +2900,20 @@ function isChecklistExpired(assignment: DocumentWithId<ChecklistAssignmentDocume
     && Boolean(assignment.dueAt && assignment.dueAt < localDateString());
 }
 
-function AssignmentCard({ assignment, data, user, execute, admin, compact = false }: { assignment: DocumentWithId<ChecklistAssignmentDocument>; data: WorkspaceData; user: User; execute: (operation: () => Promise<unknown>, message: string) => Promise<boolean>; admin: boolean; compact?: boolean }) {
+function AssignmentCard({ assignment, data, user, execute, compact = false }: { assignment: DocumentWithId<ChecklistAssignmentDocument>; data: WorkspaceData; user: User; execute: (operation: () => Promise<unknown>, message: string) => Promise<boolean>; compact?: boolean }) {
   const results = data.results[assignment.id] ?? [];
   const itemResults = new Map(results.map((result) => [result.id, result]));
-  const own = assignment.assignedToId === user.uid;
-  const person = data.members.find((member) => member.uid === assignment.assignedToId);
+  const canComplete = assignment.assignedToId === user.uid && data.member.role === "LEADER";
+  const person = assignment.assignedToId === user.uid
+    ? data.member
+    : data.members.find((member) => member.uid === assignment.assignedToId);
   const completed = results.filter((result) => result.status === "COMPLETED").length;
   const isCompleted = assignment.status === "COMPLETED" || (assignment.items.length > 0 && completed >= assignment.items.length);
   const isOverdue = !isCompleted && Boolean(assignment.dueAt && assignment.dueAt < localDateString());
   const progressPercent = assignment.items.length ? Math.round(completed / assignment.items.length * 100) : 0;
   return <article className={`assignment-card${compact ? " assignment-card-compact" : ""}${isOverdue ? " assignment-card-expired" : ""}`}><div className="assignment-heading"><div><span className={`status-chip ${isCompleted ? "done" : isOverdue ? "overdue" : "pending"}`}>{isCompleted ? "Concluído" : isOverdue ? "Expirado" : "Em andamento"}</span><h3>{assignment.name}</h3><small>{compact ? "" : `${person?.name ?? "Pessoa"} · `}{assignment.dueAt ? formatChecklistDueDate(assignment.dueAt) : "Sem prazo"}</small></div><b className="assignment-count">{completed}/{assignment.items.length}</b></div>
     <div className="assignment-progress-track" role="progressbar" aria-label={`Progresso de ${assignment.name}`} aria-valuemin={0} aria-valuemax={assignment.items.length} aria-valuenow={completed}><span style={{ width: `${progressPercent}%` }}/></div>
-    <div className="assignment-items">{assignment.items.map((item) => { const result = itemResults.get(item.id); const checked = result?.status === "COMPLETED"; return <label className="check-item" key={item.id}><input type="checkbox" checked={checked} disabled={!own && !admin} onChange={(event) => { const next = event.target.checked; const nextCompleted = completed + (next ? 1 : -1); void execute(async () => { await saveChecklistResult({ companyId: data.company.id ?? "", assignmentId: assignment.id, itemId: item.id, complete: next, observation: result?.observation }); await updateAssignmentStatus(data.company.id ?? "", assignment.id, nextCompleted >= assignment.items.length ? "COMPLETED" : "PENDING"); }, "Progresso salvo."); }}/><span>{item.description}</span></label>; })}</div>
+    <div className="assignment-items">{assignment.items.map((item) => { const result = itemResults.get(item.id); const checked = result?.status === "COMPLETED"; return <label className="check-item" key={item.id}><input type="checkbox" checked={checked} disabled={!canComplete} onChange={(event) => { const next = event.target.checked; const nextCompleted = completed + (next ? 1 : -1); void execute(async () => { await saveChecklistResult({ companyId: data.company.id ?? "", assignmentId: assignment.id, itemId: item.id, complete: next, observation: result?.observation }); await updateAssignmentStatus(data.company.id ?? "", assignment.id, nextCompleted >= assignment.items.length ? "COMPLETED" : "PENDING"); }, "Progresso salvo."); }}/><span>{item.description}</span></label>; })}</div>
   </article>;
 }
 

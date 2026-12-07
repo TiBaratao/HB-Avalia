@@ -88,6 +88,13 @@ async function publishScheduledChecklists(db, options = {}) {
   for (const templateSnapshot of templates.docs) {
     const template = templateSnapshot.data();
     if (!template.active || !scheduledForDay(template, dateParts)) continue;
+    if (template.responsible !== "LEADER") {
+      logger.info("Skipping scheduled checklist that is not assigned to leaders.", {
+        templatePath: templateSnapshot.ref.path,
+        responsible: template.responsible,
+      });
+      continue;
+    }
     if (!["DAILY", "WEEKLY", "MONTHLY"].includes(template.frequency)) {
       logger.error("Scheduled checklist has an unsupported frequency.", {
         templatePath: templateSnapshot.ref.path,
@@ -120,11 +127,6 @@ async function publishScheduledChecklists(db, options = {}) {
       continue;
     }
 
-    const targetRoles = template.responsible === "EMPLOYEE"
-      ? ["EMPLOYEE"]
-      : template.responsible === "LEADER"
-        ? ["LEADER"]
-        : ["EMPLOYEE", "LEADER"];
     const activeMembers = membersSnapshot.docs
       .map((memberSnapshot) => ({ uid: memberSnapshot.id, ...memberSnapshot.data() }))
     const profileSnapshots = activeMembers.length
@@ -136,7 +138,7 @@ async function publishScheduledChecklists(db, options = {}) {
         && profileSnapshots[index].get("companyId") === companyRef.id,
       )
       .filter((member) =>
-        targetRoles.includes(member.role)
+        member.role === "LEADER"
         && Array.isArray(member.teamIds)
         && member.teamIds.some((teamId) => template.teamIds.includes(teamId)),
       );

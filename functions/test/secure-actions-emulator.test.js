@@ -686,7 +686,7 @@ test("customer feedback resets expired counters and reuses slots without inherit
   assert.ok(clients[reusedHash].windowStartedAt.toMillis() > Date.now() - 60_000);
 });
 
-test("scheduled checklist publication creates eligible assignments once", async () => {
+test("scheduled checklist publication targets leaders only and creates assignments once", async () => {
   const { company } = await createCompany();
   await Promise.all([
     company.collection("members").doc("moved-employee").set({
@@ -707,13 +707,25 @@ test("scheduled checklist publication creates eligible assignments once", async 
     departmentId: "operations",
     items: [{ id: "task-1", label: "Tarefa" }],
   });
+  await company.collection("checklistTemplates").doc("daily-leaders").set({
+    active: true,
+    scheduleEnabled: true,
+    frequency: "DAILY",
+    responsible: "LEADER",
+    teamIds: ["team-1"],
+    createdById: "leader",
+    name: "Checklist da liderança",
+    departmentId: "operations",
+    items: [{ id: "task-1", label: "Tarefa" }],
+  });
 
   await publishScheduledChecklists(db, { fieldValue: FieldValue, logger: { info() {}, error() {} } });
   await publishScheduledChecklists(db, { fieldValue: FieldValue, logger: { info() {}, error() {} } });
 
   const assignments = await company.collection("checklistAssignments").get();
   assert.equal(assignments.size, 1);
-  assert.equal(assignments.docs[0].get("assignedToId"), "employee");
+  assert.equal(assignments.docs[0].get("assignedToId"), "leader");
+  assert.equal(assignments.docs[0].get("templateId"), "daily-leaders");
   assert.equal(assignments.docs[0].get("frequency"), "DAILY");
   assert.equal((await assignments.docs[0].ref.collection("results").get()).size, 1);
 });

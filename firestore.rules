@@ -97,7 +97,7 @@ service cloud.firestore {
         && data.name.size() <= 100
         && data.departmentId is string
         && data.frequency in ['DAILY', 'WEEKLY', 'MONTHLY', 'CUSTOM']
-        && data.responsible == 'EMPLOYEE'
+        && data.responsible == 'LEADER'
         && data.items is list
         && data.items.size() > 0
         && data.items.size() <= 450
@@ -132,14 +132,36 @@ service cloud.firestore {
         && data.scheduledFor is string
         && data.scheduledFor.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && data.status == 'PENDING'
-        && target.role == 'EMPLOYEE'
+        && target.role == 'LEADER'
         && target.status == 'ACTIVE'
         && sharesTeamWithIds(companyId, target.teamIds)
         && template.createdById == request.auth.uid
         && template.active == true
-        && template.responsible == 'EMPLOYEE'
+        && template.responsible == 'LEADER'
         && template.teamIds is list
         && template.teamIds.hasAny(target.teamIds)
+        && data.name == template.name
+        && data.departmentId == template.departmentId
+        && data.frequency == template.frequency
+        && data.items == template.items;
+    }
+
+    function validAdminChecklistAssignment(companyId) {
+      let data = request.resource.data;
+      let target = get(memberPath(companyId, data.assignedToId)).data;
+      let template = get(/databases/$(database)/documents/companies/$(companyId)/checklistTemplates/$(data.templateId)).data;
+      return data.keys().hasOnly([
+          'templateId', 'name', 'departmentId', 'items', 'assignedToId',
+          'assignedById', 'status', 'dueAt', 'frequency', 'scheduledFor', 'createdAt'
+        ])
+        && data.assignedById == request.auth.uid
+        && data.status == 'PENDING'
+        && data.scheduledFor is string
+        && data.scheduledFor.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && target.role == 'LEADER'
+        && target.status == 'ACTIVE'
+        && template.active == true
+        && template.responsible == 'LEADER'
         && data.name == template.name
         && data.departmentId == template.departmentId
         && data.frequency == template.frequency
@@ -287,10 +309,12 @@ service cloud.firestore {
 
       match /checklistTemplates/{templateId} {
         allow read: if isAdmin(companyId)
-          || (isLeader(companyId) && resource.data.createdById == request.auth.uid)
-          || (isCompanyMember(companyId) && resource.data.active == true);
-        allow create: if isAdmin(companyId) || validLeaderChecklistTemplate(companyId);
-        allow update: if isAdmin(companyId)
+          || (isLeader(companyId) && resource.data.createdById == request.auth.uid);
+        allow create: if (isAdmin(companyId) && request.resource.data.responsible == 'LEADER')
+          || validLeaderChecklistTemplate(companyId);
+        allow update: if (isAdmin(companyId)
+            && (request.resource.data.responsible == 'LEADER'
+              || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active', 'updatedAt'])))
           || (isLeader(companyId)
             && resource.data.createdById == request.auth.uid
             && request.resource.data.createdById == resource.data.createdById
@@ -306,15 +330,17 @@ service cloud.firestore {
 
       match /checklistAssignments/{assignmentId} {
         allow read: if isAdmin(companyId)
-          || (isCompanyMember(companyId) && resource.data.assignedToId == request.auth.uid)
-          || (isLeader(companyId) && sharesTeam(companyId, resource.data.assignedToId));
-        allow create: if isAdmin(companyId) || validLeaderChecklistAssignment(companyId);
+          || (isLeader(companyId) && resource.data.assignedToId == request.auth.uid)
+          || (isLeader(companyId)
+            && get(memberPath(companyId, resource.data.assignedToId)).data.role == 'LEADER'
+            && sharesTeam(companyId, resource.data.assignedToId));
+        allow create: if (isAdmin(companyId) && validAdminChecklistAssignment(companyId))
+          || validLeaderChecklistAssignment(companyId);
         allow delete: if isAdmin(companyId);
-        allow update: if isAdmin(companyId)
-          || (isCompanyMember(companyId)
-            && resource.data.assignedToId == request.auth.uid
-            && request.resource.data.status in ['PENDING', 'COMPLETED']
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']));
+        allow update: if isLeader(companyId)
+          && resource.data.assignedToId == request.auth.uid
+          && request.resource.data.status in ['PENDING', 'COMPLETED']
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']);
 
         match /results/{itemId} {
           function assignment() {
@@ -322,23 +348,21 @@ service cloud.firestore {
           }
 
           allow read: if isAdmin(companyId)
-            || (isCompanyMember(companyId) && assignment().assignedToId == request.auth.uid)
-            || (isLeader(companyId) && sharesTeam(companyId, assignment().assignedToId));
-          allow create: if isAdmin(companyId)
             || (isLeader(companyId)
-              && assignment().assignedById == request.auth.uid
-              && sharesTeam(companyId, assignment().assignedToId)
-              && request.resource.data.keys().hasOnly(['status', 'observation', 'completedAt'])
-              && request.resource.data.status == 'PENDING')
-            || (isCompanyMember(companyId)
+              && get(memberPath(companyId, assignment().assignedToId)).data.role == 'LEADER'
+              && sharesTeam(companyId, assignment().assignedToId));
+          allow create: if (isAdmin(companyId)
+              && get(memberPath(companyId, assignment().assignedToId)).data.role == 'LEADER'
+              && request.resource.data.status == 'PENDING'
+              && request.resource.data.keys().hasOnly(['status', 'observation', 'completedAt']))
+            || (isLeader(companyId)
               && assignment().assignedToId == request.auth.uid
               && request.resource.data.keys().hasOnly(['status', 'observation', 'completedAt'])
-              && request.resource.data.status in ['PENDING', 'COMPLETED']);
-          allow update: if isAdmin(companyId)
-            || (isCompanyMember(companyId)
+              && request.resource.data.status == 'PENDING');
+          allow update: if isLeader(companyId)
               && assignment().assignedToId == request.auth.uid
               && request.resource.data.keys().hasOnly(['status', 'observation', 'completedAt'])
-              && request.resource.data.status in ['PENDING', 'COMPLETED']);
+              && request.resource.data.status in ['PENDING', 'COMPLETED'];
           allow delete: if isAdmin(companyId);
         }
       }
